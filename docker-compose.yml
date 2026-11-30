@@ -89,6 +89,24 @@ services:
     networks: [internal, edge]
     logging: *logging
 
+  worker:
+    image: ledgeriq-api:latest
+    command: ["python", "-m", "app.workers.run"]
+    restart: unless-stopped
+    init: true
+    environment: *app-env
+    volumes:
+      - appdata:/data
+    depends_on:
+      api:
+        condition: service_healthy   # api builds the shared image first
+      redis:
+        condition: service_healthy
+    stop_grace_period: 60s           # let a running job finish on shutdown
+    <<: *hardened
+    networks: [internal, edge]       # edge: outbound access for LLM calls later
+    logging: *logging
+
   web:
     build:
       context: .

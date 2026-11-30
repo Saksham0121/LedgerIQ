@@ -13,6 +13,13 @@ services:
     ports:
       - "127.0.0.1:8000:8000"
 
+  worker:
+    image: ledgeriq-api:dev
+    read_only: false
+    volumes:
+      - ./backend/app:/app/app
+      - appdata:/data
+
   # Published ports need a non-internal network, so the dev databases also join "edge".
   postgres:
     ports:

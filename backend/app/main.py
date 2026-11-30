@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 
-from app.api import health
+from app.api import health, system
 
 app = FastAPI(
     title="LedgerIQ API",
@@ -11,3 +11,4 @@ app = FastAPI(
 )
 
 app.include_router(health.router, prefix="/api")
+app.include_router(system.router, prefix="/api")
