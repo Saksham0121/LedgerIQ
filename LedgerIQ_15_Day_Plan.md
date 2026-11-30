@@ -32,7 +32,7 @@
 | SQL safety | sqlglot |
 | Auth | JWT (PyJWT), password hashing with pwdlib (argon2) |
 | Reports | xlsxwriter (Excel), fpdf2 (PDF) |
-| Frontend | **React 18 + TypeScript + Vite**, React Router, TanStack Query, TanStack Table, Recharts, Tailwind CSS, shadcn/ui |
+| Frontend | **React 19 + TypeScript + Vite**, React Router, TanStack Query, TanStack Table, Recharts, Tailwind CSS, shadcn/ui |
 | Infra | **Docker, Docker Compose, Nginx**, GitHub Actions (CI) |
 | Tests | pytest + httpx (backend), Vitest (a few frontend tests), one Playwright smoke test |
 
@@ -140,17 +140,19 @@
   │   └── Dockerfile
   ├── frontend/               # Vite + React + TS
   │   └── Dockerfile
-  ├── infra/nginx/nginx.conf
+  ├── infra/nginx/            # Dockerfile (builds frontend + serves it) and default.conf
   ├── config/                 # policy.yaml, weights.yaml, fx_rates.yaml, holidays.yaml
-  ├── docker-compose.yml
-  ├── docker-compose.prod.yml
+  ├── docker-compose.yml      # production-like stack
+  ├── docker-compose.dev.yml  # dev overlay: hot reload, local ports
   ├── Makefile
   ├── .env.example
   └── docs/
   ```
 - [ ] `backend`: `uv init`, FastAPI app with `GET /api/health` (checks Postgres and Redis)
 - [ ] `frontend`: `npm create vite@latest` (React + TS), Tailwind, shadcn/ui init, a placeholder page that calls `/api/health`
-- [ ] `docker-compose.yml` services: `postgres` (named volume, healthcheck), `redis`, `api` (uvicorn with reload in dev), `worker` (same image as `api`, runs `rq worker`), `web` (Vite dev server), `nginx` (routes `/api` → api, `/` → web). Add a shared `data` volume mounted into `api` and `worker`.
+- [ ] `docker-compose.yml` services: `postgres` (named volume, healthcheck), `redis`, `api`, `worker` (same image as `api`, runs the RQ worker), `web` (Nginx serving the built React app and routing `/api` → api). Add a shared `data` volume mounted into `api` and `worker`.
+- [ ] `docker-compose.dev.yml` overlay: api and worker with hot reload, local ports for Postgres and Redis; the frontend runs on the host with `npm run dev`
+- [ ] Small images: multi-stage builds, non-root users, a stripped virtualenv, read-only root filesystems, Postgres and Redis on an internal network
 - [ ] `.env.example`: `POSTGRES_*`, `REDIS_URL`, `JWT_SECRET`, `ANTHROPIC_API_KEY`, `DATA_DIR=/data`, `MAX_UPLOAD_MB=200`
 - [ ] `Makefile`: `make up`, `make down`, `make logs`, `make test`, `make migrate`, `make seed`
 - [ ] A trivial RQ job (`ping`) enqueued from the API and picked up by the worker, to prove the queue works
@@ -158,11 +160,11 @@
 **Done when:** `make up` → open `http://localhost` → the page shows "API: ok, DB: ok, Redis: ok", and the worker log shows the ping job ran.
 
 **Commits:**
-- `repo layout for backend, frontend and infra`
-- `fastapi app with health endpoint`
-- `vite react ts frontend with tailwind and shadcn`
-- `docker compose with postgres, redis, api, worker, web, nginx`
-- `rq worker picks up ping job`
+- `set up fastapi backend with a health check`
+- `scaffold react frontend with vite, tailwind and shadcn`
+- `dockerize the stack with slim multi-stage images`
+- `add rq worker and a test job to check the queue`
+- `update readme and schedule for the docker setup`
 
 ---
 
@@ -579,10 +581,10 @@
 
 **Goal:** a live link anyone can try, and a README that explains it in 1 minute.
 
-**Learn first:** a production Nginx config with TLS (certbot / Let's Encrypt), `docker-compose.prod.yml` patterns
+**Learn first:** a production Nginx config with TLS (certbot / Let's Encrypt), Compose in production (resource limits, backups)
 
 **Build:**
-- [ ] `docker-compose.prod.yml`: API with multiple uvicorn workers (no reload); frontend as a static build served by Nginx; restart policies; Postgres and data on named volumes; no exposed DB or Redis ports
+- [ ] Production settings on top of `docker-compose.yml` (already production-like from Day 1): resource limits, image tags per release, backups for the Postgres and data volumes
 - [ ] Deploy to a small cloud VM: Docker + Compose, HTTPS with Let's Encrypt, `make deploy` script
 - [ ] **Demo mode**: synthetic data only, a read-only demo account (credentials set in the server's env, shared only on the login page), nightly reset
 - [ ] Run the main plan's demo script (Section 13.1) 3 times on the live site and fix everything that breaks
