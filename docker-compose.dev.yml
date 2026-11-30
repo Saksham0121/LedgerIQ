@@ -1,0 +1,25 @@
+# Local development overlay: `make dev`
+# Backend runs with hot reload; the frontend runs on the host with `npm run dev` (proxies /api to :8000).
+services:
+  api:
+    build:
+      target: dev
+    image: ledgeriq-api:dev
+    read_only: false
+    volumes:
+      - ./backend/app:/app/app
+      - ./backend/tests:/app/tests
+      - appdata:/data
+    ports:
+      - "127.0.0.1:8000:8000"
+
+  # Published ports need a non-internal network, so the dev databases also join "edge".
+  postgres:
+    ports:
+      - "127.0.0.1:5432:5432"
+    networks: [internal, edge]
+
+  redis:
+    ports:
+      - "127.0.0.1:6379:6379"
+    networks: [internal, edge]

@@ -1,0 +1,6 @@
+# Root build context is only used by infra/nginx/Dockerfile (frontend + nginx config).
+*
+!frontend/
+!infra/nginx/
+frontend/node_modules
+frontend/dist

@@ -15,6 +15,11 @@ WORKDIR /app
 # ---- deps: build the virtualenv (uv never reaches the final image) ------------
 FROM base AS deps
 COPY --from=uv /uv /usr/local/bin/uv
+# binutils (strip) only exists in this build stage
+RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=cache,target=/var/lib/apt,sharing=locked \
+    rm -f /etc/apt/apt.conf.d/docker-clean \
+ && apt-get update && apt-get install -y --no-install-recommends binutils
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
     UV_PYTHON_DOWNLOADS=never \
@@ -22,7 +27,9 @@ ENV UV_COMPILE_BYTECODE=1 \
 RUN --mount=type=cache,target=/root/.cache/uv \
     --mount=type=bind,source=pyproject.toml,target=pyproject.toml \
     --mount=type=bind,source=uv.lock,target=uv.lock \
-    uv sync --frozen --no-dev --no-install-project
+    uv sync --frozen --no-dev --no-install-project \
+ && find /app/.venv -type f -name '*.so*' -exec strip --strip-unneeded {} + \
+ && find /app/.venv -type d \( -name tests -o -name test \) -path '*/site-packages/*' -prune -exec rm -rf {} +
 
 # ---- dev: adds test/lint tools, used by docker-compose.dev.yml and `make test` --
 FROM deps AS dev
