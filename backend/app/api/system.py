@@ -1,14 +1,14 @@
 from typing import Annotated
 
-from fastapi import APIRouter, HTTPException, Path
+from fastapi import APIRouter, Depends, HTTPException, Path
 from rq.exceptions import NoSuchJobError
 from rq.job import Job
 
+from app.api.deps import require_role
 from app.core.redis import get_queue, get_redis
 from app.workers import tasks
 
-# shortcut: unauthenticated until auth lands on Day 2, then restrict to admins.
-router = APIRouter(prefix="/system", tags=["system"])
+router = APIRouter(prefix="/system", tags=["system"], dependencies=[Depends(require_role("admin"))])
 
 JobId = Annotated[str, Path(pattern=r"^[0-9a-f-]{32,36}$")]
 

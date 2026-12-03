@@ -1,6 +1,5 @@
 import { useEffect, useState } from 'react'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 
 type Health = { status: 'ok' | 'degraded'; checks: Record<string, 'ok' | 'down'> }
@@ -27,52 +26,6 @@ function StatusCard({ name, state }: { name: string; state: ServiceState }) {
         <Badge variant={variant}>{state}</Badge>
       </CardContent>
     </Card>
-  )
-}
-
-const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
-
-// Enqueue a no-op job and poll until the worker finishes it (max ~15s).
-async function runTestJob(): Promise<string> {
-  const res = await fetch('/api/system/ping', { method: 'POST' })
-  if (!res.ok) return `Could not enqueue job (HTTP ${res.status})`
-  const { job_id } = (await res.json()) as { job_id: string }
-  for (let i = 0; i < 30; i++) {
-    await sleep(500)
-    const job = (await (await fetch(`/api/system/ping/${job_id}`)).json()) as { status: string }
-    if (job.status === 'finished') return 'Worker finished the test job'
-    if (job.status === 'failed') return 'Test job failed - check the worker logs'
-  }
-  return 'No worker picked up the job - is the worker running?'
-}
-
-function QueueCheck() {
-  const [message, setMessage] = useState<string>()
-  const [running, setRunning] = useState(false)
-
-  const run = async () => {
-    setRunning(true)
-    setMessage(undefined)
-    try {
-      setMessage(await runTestJob())
-    } catch {
-      setMessage('Request failed - is the API reachable?')
-    } finally {
-      setRunning(false)
-    }
-  }
-
-  return (
-    <section className="mt-8 flex items-center gap-4">
-      <Button onClick={run} disabled={running}>
-        {running ? 'Running…' : 'Run test job'}
-      </Button>
-      {message && (
-        <p role="status" className="text-sm text-muted-foreground">
-          {message}
-        </p>
-      )}
-    </section>
   )
 }
 
@@ -103,7 +56,6 @@ export default function App() {
         <StatusCard name="Database" state={dep('db')} />
         <StatusCard name="Redis" state={dep('redis')} />
       </section>
-      <QueueCheck />
     </main>
   )
 }
