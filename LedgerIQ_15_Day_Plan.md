@@ -189,8 +189,8 @@
   - `findings` (consolidated, per transaction) and `cases` (case_id, pattern, entity, risk_score, exposure, status)
   - `case_explanations`, `feedback`, `suppressions`, `detector_weights`, `eval_results`, `llm_cache`, `audit_log`
 - [ ] **Auth:** `POST /api/auth/login` → JWT; `get_current_user` dependency; role check helper; seed an admin from env vars on first start (`make seed`)
-- [ ] `services/schema.py`: the canonical schemas from main plan Section 6 as Polars schema dicts (`gl_lines`, `expenses`, `vendors`, `employees`, `coa`) + `REQUIRED_COLUMNS`
-- [ ] `config/policy.yaml`: `approval_limit: 5000`, `hotel_nightly_cap: 250`, `mileage_daily_cap_km: 400`, `mileage_tolerance: 1.2`, `late_submit_days: 90`, `business_hours: [6, 22]`, `just_below_pct: 0.05`, `duplicate_window_days: 30`, `new_vendor_days: 30`, `prohibited_categories: [...]`
+- [ ] `app/services/schema.py`: the canonical schemas from main plan Section 6 as Polars schema dicts (`gl_lines`, `expenses`, `vendors`, `employees`, `coa`) + `REQUIRED_COLUMNS`
+- [ ] `backend/config/policy.yaml` (inside the backend so it ships in the image): `approval_limit: 5000`, `hotel_nightly_cap: 250`, `mileage_daily_cap_km: 400`, `mileage_tolerance: 1.2`, `late_submit_days: 90`, `business_hours: [6, 22]`, `just_below_pct: 0.05`, `duplicate_window_days: 30`, `new_vendor_days: 30`, `prohibited_categories: [...]`
 - [ ] pytest setup with a separate test database and an httpx `TestClient` fixture
 
 **Done when:** `make migrate` creates all tables, login returns a token, a protected endpoint rejects requests without one, and `make test` passes.

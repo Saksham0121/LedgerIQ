@@ -1,14 +1,24 @@
 from types import SimpleNamespace
 
+import pytest
 from fastapi.testclient import TestClient
 from rq.exceptions import NoSuchJobError
 
 from app.api import system
+from app.api.deps import get_current_user
 from app.main import app
+from app.models import User
 from app.workers import tasks
 
 client = TestClient(app)
 JOB_ID = "0123456789abcdef0123456789abcdef"
+
+
+@pytest.fixture(autouse=True)
+def as_admin():
+    app.dependency_overrides[get_current_user] = lambda: User(role="admin")
+    yield
+    app.dependency_overrides.clear()
 
 
 def test_ping_task_returns_pong():

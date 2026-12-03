@@ -25,15 +25,26 @@ Requires Docker (with Compose).
 ```bash
 cp .env.example .env   # then replace the CHANGE_ME values
 make up                # builds and starts everything, waits until healthy
+make migrate           # creates the database tables
+make seed              # creates the admin from ADMIN_EMAIL / ADMIN_PASSWORD
 ```
 
-Open http://localhost. The status page shows the API, database and Redis, and **Run test job** checks that the worker is processing jobs. API docs are at http://localhost/api/docs.
+Open http://localhost for the status page. API docs are at http://localhost/api/docs.
+
+Log in and check that the worker is processing jobs (admin only):
+
+```bash
+TOKEN=$(curl -s http://localhost/api/auth/login -H 'Content-Type: application/json' \
+  -d '{"email":"admin@ledgeriq.local","password":"<ADMIN_PASSWORD>"}' | python3 -c 'import sys,json;print(json.load(sys.stdin)["access_token"])')
+curl -X POST http://localhost/api/system/ping -H "Authorization: Bearer $TOKEN"
+```
 
 ## Develop
 
 ```bash
 make dev                      # postgres, redis, api and worker with hot reload (API on :8000)
 cd frontend && npm install && npm run dev   # frontend on :5173, proxies /api to :8000
-make test                     # backend lint + tests, frontend lint + build
+make test                     # backend lint + tests (separate test database), frontend lint + build
+make migration m="add x"      # new migration after changing app/models.py
 make help                     # all commands
 ```

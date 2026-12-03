@@ -1,0 +1,82 @@
+import os
+
+# Set before the app is imported. `make test` provides DATABASE_URL.
+os.environ.setdefault("DATABASE_URL", "postgresql://ledgeriq:ledgeriq@localhost:5432/ledgeriq_test")
+os.environ.setdefault("REDIS_URL", "redis://localhost:6379/0")
+os.environ.setdefault("JWT_SECRET", "test-only-secret-test-only-secret")
+
+import pytest
+from alembic import command
+from alembic.config import Config
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine, make_url, text
+from sqlalchemy.orm import Session
+
+from app.core.db import get_engine, sqlalchemy_url
+from app.core.security import create_access_token, password_hash
+from app.main import app
+from app.models import Base, User
+
+PASSWORD = "correct-horse-battery"
+
+
+@pytest.fixture(scope="session")
+def alembic_config():
+    return Config("alembic.ini")
+
+
+@pytest.fixture(scope="session")
+def database(alembic_config):
+    """Fresh schema, built by the real migrations, in a database that must end in _test."""
+    url = sqlalchemy_url(os.environ["DATABASE_URL"])
+    name = make_url(url).database
+    if not name.endswith("_test"):
+        pytest.exit(f"Refusing to run: tests wipe the database and '{name}' is not *_test")
+    admin = create_engine(url.set(database="postgres"), isolation_level="AUTOCOMMIT")
+    with admin.connect() as conn:
+        if not conn.scalar(text("SELECT 1 FROM pg_database WHERE datname = :n"), {"n": name}):
+            conn.execute(text(f'CREATE DATABASE "{name}"'))
+    admin.dispose()
+    with get_engine().begin() as conn:
+        conn.execute(text("DROP SCHEMA public CASCADE"))
+        conn.execute(text("CREATE SCHEMA public"))
+    command.upgrade(alembic_config, "head")
+    return get_engine()
+
+
+@pytest.fixture
+def db(database):
+    with Session(database) as session:
+        yield session
+    tables = ", ".join(t.name for t in Base.metadata.sorted_tables)
+    with database.begin() as conn:
+        conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
+
+
+@pytest.fixture
+def client():
+    return TestClient(app)
+
+
+@pytest.fixture
+def make_user(db):
+    def make(role="admin", email=None, is_active=True) -> User:
+        user = User(
+            email=email or f"{role}@example.test",
+            password_hash=password_hash.hash(PASSWORD),
+            role=role,
+            is_active=is_active,
+        )
+        db.add(user)
+        db.commit()
+        return user
+
+    return make
+
+
+@pytest.fixture
+def auth_header(make_user):
+    def header(role="admin") -> dict[str, str]:
+        return {"Authorization": f"Bearer {create_access_token(make_user(role).id)}"}
+
+    return header
