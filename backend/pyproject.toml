@@ -10,6 +10,12 @@ dependencies = [
     "psycopg[binary]>=3.2",
     "redis>=5.2",
     "rq>=2.0",
+    "sqlalchemy>=2.0",
+    "alembic>=1.14",
+    "pyjwt>=2.10",
+    "pwdlib[argon2]>=0.2",
+    "polars>=1.20",
+    "pyyaml>=6.0",
 ]
 
 [dependency-groups]
@@ -29,8 +35,16 @@ target-version = "py312"
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP", "S"]
 
+[tool.ruff.lint.isort]
+known-third-party = ["alembic"]
+
+[tool.ruff.lint.flake8-bugbear]
+extend-immutable-calls = ["fastapi.Depends"]
+
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101"]
+"tests/**" = ["S101", "S105", "S106"]
+"alembic/versions/**" = ["E501"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+pythonpath = ["."]
