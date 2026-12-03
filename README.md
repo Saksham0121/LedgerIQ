@@ -39,6 +39,14 @@ TOKEN=$(curl -s http://localhost/api/auth/login -H 'Content-Type: application/js
 curl -X POST http://localhost/api/system/ping -H "Authorization: Bearer $TOKEN"
 ```
 
+## Demo data
+
+```bash
+make data   # writes ./data/synthetic
+```
+
+A made-up company: 50 employees, 200 vendors and 12 months of ledger lines and expense claims, with anomalies planted on purpose and listed in `labels.parquet`, so detectors can be scored. `samples/` holds deliberately messy CSV and XLSX copies for testing uploads. The same seed always produces the same data; `python -m app.data_gen --help` lists the options.
+
 ## Develop
 
 ```bash
