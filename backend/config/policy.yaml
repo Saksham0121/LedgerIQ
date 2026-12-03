@@ -1,0 +1,18 @@
+# Company expense and posting policy used by the detection rules.
+approval_limit: 5000
+hotel_nightly_cap: 250
+mileage_daily_cap_km: 400
+mileage_tolerance: 1.2
+late_submit_days: 90
+business_hours: [6, 22]
+just_below_pct: 0.05
+duplicate_window_days: 30
+new_vendor_days: 30
+prohibited_categories:
+  - streaming
+  - fitness
+  - liquor
+  - gambling
+  - gaming
+  - sports_club
+  - wellness
