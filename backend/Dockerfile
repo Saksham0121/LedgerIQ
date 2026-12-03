@@ -47,6 +47,9 @@ RUN groupadd --system --gid 10001 app \
  && install -d -o app -g app /data
 COPY --from=deps /app/.venv /app/.venv
 COPY app ./app
+COPY config ./config
+COPY alembic ./alembic
+COPY alembic.ini ./
 USER app
 EXPOSE 8000
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", \

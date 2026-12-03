@@ -2,7 +2,7 @@ COMPOSE := docker compose
 DEV     := docker compose -f docker-compose.yml -f docker-compose.dev.yml
 
 .DEFAULT_GOAL := help
-.PHONY: help up down build logs ps dev dev-down test sizes
+.PHONY: help up down build logs ps dev dev-down test migrate migration seed sizes
 
 help: ## Show available commands
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-10s %s\n", $$1, $$2}'
@@ -28,10 +28,20 @@ dev: .env ## Backend with hot reload on :8000; then run `npm run dev` in fronten
 dev-down: ## Stop the dev stack
 	$(DEV) down
 
-test: ## Backend lint + tests, frontend lint + build
-	docker build -q --target dev -t ledgeriq-api:dev backend
-	docker run --rm ledgeriq-api:dev sh -c "ruff check . && ruff format --check . && pytest -q"
+test: .env ## Backend lint + tests (separate test database), frontend lint + build
+	$(COMPOSE) run --rm --build test
 	cd frontend && npm ci --no-audit --no-fund && npm run lint && npm run build
+
+migrate: .env ## Apply database migrations
+	$(COMPOSE) run --rm --build api alembic upgrade head
+
+migration: .env ## New migration from model changes: make migration m="add x"
+	@test -n "$(m)" || { echo 'usage: make migration m="what changed"'; exit 1; }
+	$(COMPOSE) run --rm --build --user root -v ./backend/alembic/versions:/app/alembic/versions \
+	  api sh -c 'alembic upgrade head && alembic revision --autogenerate -m "$(m)"'
+
+seed: .env ## Create the first admin from ADMIN_EMAIL / ADMIN_PASSWORD
+	$(COMPOSE) run --rm api python -m app.seed
 
 sizes: ## Show image sizes
 	@docker image ls --format 'table {{.Repository}}:{{.Tag}}\t{{.Size}}' | grep -E 'REPOSITORY|ledgeriq'
