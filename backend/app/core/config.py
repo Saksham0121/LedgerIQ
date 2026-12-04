@@ -11,6 +11,7 @@ class Settings(BaseSettings):
     database_url: str
     redis_url: str
     data_dir: Path = Path("/data")
+    max_upload_mb: int = Field(default=200, gt=0)  # keep in step with nginx client_max_body_size
 
     jwt_secret: SecretStr = Field(min_length=32)
     jwt_expire_minutes: int = 60
