@@ -77,6 +77,17 @@ def test_messy_files_become_canonical_parquet(client, auth_header, queue, sample
         assert dict(frame.schema) == SCHEMAS[kind] | clean.EXTRA_SCHEMA
         assert frame.height == rows
 
+    report = client.get(f"/api/datasets/{started['dataset_id']}/quality", headers=headers).json()
+    assert report["status"] == "ready"
+    gl, claims = report["files"]["gl_lines"], report["files"]["expenses"]
+    # the problems planted in the samples
+    assert gl["rows_read"] == 2010 and gl["blank_rows_removed"] == 5
+    assert gl["exact_duplicate_rows"] == claims["exact_duplicate_rows"] == 5
+    assert gl["negative_amounts"] > 0
+    assert claims["columns_not_provided"] == ["merchant_clean"]
+    assert claims["nulls"]["mileage_km"] > 0
+    assert report["unmapped_gl_accounts"] is None  # no chart of accounts was uploaded
+
 
 def test_demo_dataset_needs_no_upload(client, auth_header, queue, data_dir):
     headers = auth_header()
@@ -87,6 +98,8 @@ def test_demo_dataset_needs_no_upload(client, auth_header, queue, data_dir):
     assert job_of(client, headers, started["job_id"])["status"] == "finished"
     folder = data_dir / "parquet" / str(started["dataset_id"])
     assert sorted(p.stem for p in folder.glob("*.parquet")) == sorted([*SCHEMAS, "labels"])
+    report = client.get(f"/api/datasets/{started['dataset_id']}/quality", headers=headers).json()
+    assert report["unmapped_gl_accounts"] == {"gl_lines": [], "expenses": []}
 
 
 def test_a_broken_file_fails_the_job_with_a_readable_message(client, auth_header, queue):
@@ -117,3 +130,16 @@ def test_roles_and_unknown_ids(client, auth_header):
     assert client.post("/api/datasets/demo").status_code == 401
     assert client.get("/api/jobs/1").status_code == 401
     assert client.get("/api/jobs/999", headers=viewer).status_code == 404
+
+
+def test_accounts_missing_from_the_chart_are_listed(client, auth_header, queue):
+    headers = auth_header()
+    gl = b"txn_id,posting_date,gl_account,amount\n1,2025-01-02,6100,5\n2,2025-01-02,9999,5\n"
+    coa = b"gl_account,name\n6100,Travel\n"
+    started = upload_and_confirm(
+        client, headers, {"gl_lines": ("g.csv", gl), "coa": ("c.csv", coa)}
+    ).json()
+    url = f"/api/datasets/{started['dataset_id']}/quality"
+    assert client.get(url, headers=headers).status_code == 404  # not ingested yet
+    queue.run_all()
+    assert client.get(url, headers=headers).json()["unmapped_gl_accounts"] == {"gl_lines": ["9999"]}

@@ -47,6 +47,25 @@ make data   # writes ./data/synthetic
 
 A made-up company: 50 employees, 200 vendors and 12 months of ledger lines and expense claims, with anomalies planted on purpose and listed in `labels.parquet`, so detectors can be scored. `samples/` holds deliberately messy CSV and XLSX copies for testing uploads. The same seed always produces the same data; `python -m app.data_gen --help` lists the options.
 
+## Upload data
+
+CSV or XLSX, up to 200 MB. Each file has a `kind`: `gl_lines` (default), `expenses`, `vendors`, `employees` or `coa`. With `$TOKEN` from the login above:
+
+```bash
+curl -s http://localhost/api/datasets/upload -H "Authorization: Bearer $TOKEN" -F kind=gl_lines -F file=@data/synthetic/samples/messy_gl.csv
+```
+
+| Endpoint | What it does |
+|---|---|
+| `POST /api/datasets/upload` | Store a file; pass `dataset_id` to add more files to the same dataset |
+| `GET /api/datasets/{id}/mapping-suggestion` | Guess which header is which column, with a confidence |
+| `POST /api/datasets/{id}/mapping` | Confirm or correct the mapping and start the ingest job |
+| `GET /api/jobs/{id}` | Job status, progress and error |
+| `GET /api/datasets/{id}/quality` | Data-quality report |
+| `POST /api/datasets/demo` | Load the synthetic company without uploading |
+
+Slash dates are read as month/day unless a column shows otherwise, and foreign currencies are converted with the static rates in `backend/config/fx_rates.yaml`.
+
 ## Develop
 
 ```bash

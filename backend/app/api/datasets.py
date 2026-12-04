@@ -3,13 +3,14 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
 from redis.exceptions import RedisError
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
 from app.api.deps import CurrentUser, DbSession, require_role
 from app.core.config import get_settings
-from app.models import Dataset, User
+from app.models import Dataset, DQReport, User
 from app.services.ingest import job, load, mapping, storage
 from app.services.schema import SCHEMAS
 
@@ -193,3 +194,15 @@ def load_demo(db: DbSession, user: Editor) -> JobStarted:
     db.add(dataset)
     db.flush()
     return start_ingest(db, dataset, demo=True)
+
+
+@router.get("/{dataset_id}/quality")
+def quality_report(dataset_id: int, db: DbSession, user: CurrentUser) -> dict:
+    """The report from the latest successful ingest."""
+    dataset = get_dataset(db, dataset_id)
+    latest = db.scalar(
+        select(DQReport).where(DQReport.dataset_id == dataset.id).order_by(DQReport.id.desc())
+    )
+    if latest is None:
+        raise HTTPException(404, "No quality report yet: map the columns and wait for the job")
+    return {"dataset_id": dataset.id, "status": dataset.status, **latest.report}

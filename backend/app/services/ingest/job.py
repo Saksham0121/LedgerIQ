@@ -11,8 +11,8 @@ from sqlalchemy.orm import Session
 from app.core.db import get_engine
 from app.core.redis import get_queue
 from app.data_gen.generate import generate
-from app.models import Dataset, Job
-from app.services.ingest import clean, load, storage
+from app.models import Dataset, DQReport, Job
+from app.services.ingest import clean, load, quality, storage
 
 log = logging.getLogger(__name__)
 TIMEOUT = 600
@@ -103,6 +103,7 @@ def run(job_id: int, demo: bool = False) -> None:
             dataset.parquet_path = _write(dataset.id, frames)
             dataset.row_counts = {kind: r["rows_written"] for kind, r in reports.items()}
             dataset.status = "ready"
+            db.add(DQReport(dataset_id=dataset.id, report=quality.build_report(frames, reports)))
             job.status, job.progress, job.finished_at = "finished", 100, datetime.now(UTC)
             db.commit()
         except Exception as error:

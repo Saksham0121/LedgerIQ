@@ -39,6 +39,8 @@ def _delimiter(text: str) -> str:
 
 
 def _read_csv(path: Path, headers_only: bool) -> pl.DataFrame:
+    # shortcut: a full read holds the file in memory a few times over; stream it if exports
+    # near the 200 MB limit start running the worker out of memory
     if headers_only:
         with path.open("rb") as handle:
             data = handle.read(SAMPLE)
