@@ -48,6 +48,7 @@ RUN groupadd --system --gid 10001 app \
 COPY --from=deps /app/.venv /app/.venv
 COPY app ./app
 COPY config ./config
+COPY rules ./rules
 COPY alembic ./alembic
 COPY alembic.ini ./
 USER app
