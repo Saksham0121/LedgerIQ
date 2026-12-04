@@ -4,9 +4,12 @@ from datetime import date
 from decimal import Decimal
 
 import polars as pl
+import pytest
 
 from app.core.policy import get_policy
+from app.data_gen.generate import generate
 from app.services.detect import rules_engine
+from app.services.enrich import enrich
 from app.services.schema import SCHEMAS
 
 
@@ -95,3 +98,92 @@ def test_r2_matches_reformatted_invoice_numbers_inside_the_window(tmp_path):
     found = hits(tmp_path, "R2", gl_lines=gl)
     assert set(found) == {"G2", "G4"}
     assert found["G2"]["details"]["matched_invoice_number"] == "INV-100"
+
+
+def test_r3_flags_a_claim_submitted_twice(tmp_path):
+    expenses = table(
+        "expenses",
+        [
+            claim("C1", 3, 42.5, "Chipotle"),
+            claim("C2", 3, 42.5, "Chipotle"),  # duplicate
+            claim("C3", 3, 42.5, "Chipotle", employee="E2"),  # colleague, same lunch
+            claim("C4", 4, 42.5, "Chipotle"),  # next day
+        ],
+    )
+    assert set(hits(tmp_path, "R3", expenses=expenses)) == {"C2"}
+
+
+def test_r4_flags_a_second_hotel_on_the_same_night(tmp_path):
+    expenses = table(
+        "expenses",
+        [
+            claim("C1", 10, 189, "Hilton", "lodging"),
+            claim("C2", 10, 160, "Marriott", "lodging"),  # second hotel
+            claim("C3", 11, 189, "Hilton", "lodging"),  # next night, fine
+            claim("C4", 10, 30, "Starbucks"),  # not lodging
+            claim("C5", 10, 150, "Hyatt", "lodging", employee="E2"),
+        ],
+    )
+    found = hits(tmp_path, "R4", expenses=expenses)
+    assert set(found) == {"C2"}
+    assert found["C2"]["details"]["matched_merchant"] == "Hilton"
+
+
+def test_r5_flags_every_part_of_a_split_purchase(tmp_path):
+    limit = get_policy().approval_limit
+    gl = table(
+        "gl_lines",
+        [
+            invoice("G1", 5, limit * 0.6, number="1"),
+            invoice("G2", 5, limit * 0.6, number="2"),
+            invoice("G3", 6, limit * 0.6, number="3"),  # alone that day
+            invoice("G4", 7, limit * 0.3, vendor="V2", number="4"),
+            invoice("G5", 7, limit * 0.3, vendor="V2", number="5"),  # total under the limit
+            invoice("G6", 8, limit * 2, vendor="V3", number="6"),
+            invoice("G7", 8, limit * 0.1, vendor="V3", number="7"),  # one part was approved
+        ],
+    )
+    found = hits(tmp_path, "R5", gl_lines=gl)
+    assert set(found) == {"G1", "G2"}
+    assert found["G1"]["details"]["parts"] == 2
+
+
+def test_r5_claims_flags_split_expense_claims(tmp_path):
+    limit = get_policy().approval_limit
+    expenses = table(
+        "expenses",
+        [
+            claim("C1", 5, limit * 0.7, "Best Buy", "office_supplies"),
+            claim("C2", 5, limit * 0.7, "Best Buy", "office_supplies"),
+            claim("C3", 5, 20, "Starbucks"),
+        ],
+    )
+    assert set(hits(tmp_path, "R5_claims", expenses=expenses)) == {"C1", "C2"}
+
+
+@pytest.fixture(scope="module")
+def synthetic(tmp_path_factory):
+    frames = generate()
+    labels = frames.pop("labels")
+    # drop the generator's clean merchant names so enrichment has to rebuild them
+    frames["expenses"] = frames["expenses"].with_columns(
+        pl.lit(None, pl.String).alias("merchant_clean"),
+        pl.lit(None, pl.String).alias("merchant_category"),
+    )
+    folder = tmp_path_factory.mktemp("synthetic")
+    for kind, frame in enrich(frames).items():
+        frame.write_parquet(folder / f"{kind}.parquet")
+    found, summary = rules_engine.evaluate(folder, rules_engine.load_rules(), get_policy())
+    return labels, found, summary
+
+
+@pytest.mark.parametrize("rule", ["R1", "R2", "R3", "R4", "R5"])
+def test_catch_rate_on_synthetic_labels(synthetic, rule):
+    labels, found, summary = synthetic
+    planted = set(labels.filter(pl.col("anomaly_type") == rule)["txn_id"])
+    flagged = {h["txn_id"] for h in found[rule]}
+    caught = len(planted & flagged) / len(planted)
+    assert caught > 0.9, f"{rule} caught {caught:.0%}: {summary[rule]}"
+    # anything else it flags must at least be a planted anomaly of some kind
+    false_alarms = flagged - set(labels["txn_id"])
+    assert len(false_alarms) <= max(1, len(flagged) // 10), sorted(false_alarms)[:5]

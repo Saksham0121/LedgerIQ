@@ -66,6 +66,30 @@ curl -s http://localhost/api/datasets/upload -H "Authorization: Bearer $TOKEN" -
 
 Slash dates are read as month/day unless a column shows otherwise, and foreign currencies are converted with the static rates in `backend/config/fx_rates.yaml`.
 
+## Detection rules
+
+Each rule is a SQL file in `backend/rules/`, run on DuckDB over the dataset's Parquet files. A comment header gives its name, severity, the columns it needs and how to work out the dollar exposure:
+
+```sql
+-- name: R1
+-- title: Duplicate payment, exact
+-- description: The same vendor billed the same amount under the same invoice number more than once.
+-- severity: high
+-- requires: [gl_lines.vendor_id, gl_lines.invoice_number]
+-- exposure_expr: amount
+SELECT b.txn_id, b.amount, ... FROM charges a JOIN charges b ON ...
+```
+
+Policy values from `backend/config/policy.yaml` are written as `$approval_limit` and bound as query parameters. A rule whose columns are missing or empty in a dataset is skipped, and the reason is logged. Before rules run, ingest cleans merchant names (`SQ *STARBUCKS #482` becomes `Starbucks`, category `meals`) using `backend/config/merchants.yaml`.
+
+| Rule | Catches |
+|---|---|
+| R1 | Duplicate payment: same vendor, amount and invoice number |
+| R2 | Duplicate payment, fuzzy: invoice numbers differ only in punctuation (`INV-001` / `INV001`), within 30 days |
+| R3 | Duplicate expense claim: same employee, merchant, amount and day |
+| R4 | Two hotels on the same night |
+| R5 | Split purchase: same-day invoices from one vendor (or claims by one employee), each under the approval limit, together over it |
+
 ## Develop
 
 ```bash

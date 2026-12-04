@@ -3,8 +3,10 @@ from decimal import Decimal
 
 import polars as pl
 import pytest
+from sqlalchemy import select
 
 from app.core.policy import get_policy
+from app.models import Dataset, FindingRaw, Rule
 from app.services.detect import rules_engine
 from app.services.detect.rules_engine import RuleFileError
 
@@ -122,3 +124,54 @@ def test_unknown_policy_value_is_an_error(tmp_path, data):
     )
     _, summary = rules_engine.evaluate(data, [rule], get_policy())
     assert "$no_such_value" in summary["T1"]["error"]
+
+
+def test_shipped_rule_files_parse():
+    names = [r.name for r in rules_engine.load_rules()]
+    assert {"R1", "R2", "R3", "R4", "R5", "R5_claims"} <= set(names)
+
+
+def test_run_syncs_rules_and_replaces_findings(db, data):
+    dataset = Dataset(name="t", status="ready", parquet_path=str(data))
+    db.add(dataset)
+    db.commit()
+    db.add(Rule(name="R4", file_path="old.sql", severity="low", requires=[], enabled=False))
+    db.commit()
+
+    summary = rules_engine.run(db, dataset)
+    rules = {r.name: r for r in db.scalars(select(Rule))}
+    assert rules["R1"].file_path == "rules/r01_duplicate_payment_exact.sql"
+    assert rules["R4"].severity == "medium" and rules["R4"].enabled is False  # admin's choice kept
+    assert "R4" not in summary
+    assert summary["R3"] == {
+        "skipped": "missing expenses.employee_id, expenses.expense_date, expenses.merchant_raw"
+    }
+
+    db.add(
+        FindingRaw(
+            dataset_id=dataset.id,
+            txn_id="OLD",
+            detector="rule",
+            detector_name="R1",
+            score=1,
+            severity="high",
+            exposure=Decimal(1),
+            details={},
+        )
+    )
+    db.add(
+        FindingRaw(
+            dataset_id=dataset.id,
+            txn_id="ML",
+            detector="ml",
+            detector_name="iforest",
+            score=0.7,
+            severity="low",
+            exposure=Decimal(1),
+            details={},
+        )
+    )
+    db.commit()
+    rules_engine.run(db, dataset)
+    left = db.scalars(select(FindingRaw.txn_id)).all()
+    assert left == ["ML"]  # old rule findings replaced, other detectors untouched
