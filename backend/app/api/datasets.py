@@ -1,15 +1,15 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
-from app.api.deps import DbSession, require_role
+from app.api.deps import CurrentUser, DbSession, require_role
 from app.core.config import get_settings
 from app.models import Dataset, User
-from app.services.ingest import storage
+from app.services.ingest import load, mapping, storage
 from app.services.schema import SCHEMAS
 
 router = APIRouter(prefix="/datasets", tags=["datasets"])
@@ -106,3 +106,60 @@ async def upload(request: Request, db: DbSession, user: Editor) -> DatasetOut:
             )
         except storage.UploadError as error:
             raise HTTPException(error.status, str(error)) from None
+
+
+def headers_by_kind(dataset_id: int) -> dict[str, tuple[str, list[str]]]:
+    """kind -> (file name, header row) for every uploaded file."""
+    files = storage.uploaded_files(dataset_id)
+    if not files:
+        raise HTTPException(409, "This dataset has no uploaded files")
+    try:
+        return {
+            kind: (path.name, load.read_table(path, headers_only=True).columns)
+            for kind, path in files.items()
+        }
+    except load.LoadError as error:
+        raise HTTPException(422, str(error)) from None
+
+
+@router.get("/{dataset_id}/mapping-suggestion")
+def mapping_suggestion(dataset_id: int, db: DbSession, user: CurrentUser) -> dict:
+    get_dataset(db, dataset_id)
+    files = {}
+    for kind, (name, headers) in headers_by_kind(dataset_id).items():
+        columns = mapping.suggest(headers, kind)
+        targets = {c["target"] for c in columns if c["target"]}
+        files[kind] = {
+            "file": name,
+            "columns": columns,
+            "targets": list(SCHEMAS[kind]),
+            "missing_required": mapping.missing_required(kind, targets),
+        }
+    return {"files": files}
+
+
+class MappingBody(BaseModel):
+    # kind -> {source header: canonical column}
+    mapping: dict[str, dict[str, str]] = Field(max_length=len(SCHEMAS))
+
+
+def save_mapping(db: Session, dataset: Dataset, confirmed: dict[str, dict[str, str]]) -> None:
+    headers = headers_by_kind(dataset.id)
+    if set(confirmed) != set(headers):
+        raise HTTPException(422, f"Map exactly these files: {', '.join(headers)}")
+    problems = [
+        problem
+        for kind, (_, columns) in headers.items()
+        for problem in mapping.check(kind, columns, confirmed[kind])
+    ]
+    if problems:
+        raise HTTPException(422, "; ".join(problems))
+    dataset.mapping = confirmed
+
+
+@router.post("/{dataset_id}/mapping")
+def confirm_mapping(dataset_id: int, body: MappingBody, db: DbSession, user: Editor) -> DatasetOut:
+    dataset = get_dataset(db, dataset_id)
+    save_mapping(db, dataset, body.mapping)
+    db.commit()
+    return dataset_out(dataset)
