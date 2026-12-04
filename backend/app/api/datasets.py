@@ -2,6 +2,7 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field
+from redis.exceptions import RedisError
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
@@ -9,7 +10,7 @@ from starlette.datastructures import UploadFile
 from app.api.deps import CurrentUser, DbSession, require_role
 from app.core.config import get_settings
 from app.models import Dataset, User
-from app.services.ingest import load, mapping, storage
+from app.services.ingest import job, load, mapping, storage
 from app.services.schema import SCHEMAS
 
 router = APIRouter(prefix="/datasets", tags=["datasets"])
@@ -58,6 +59,24 @@ def get_dataset(db: Session, dataset_id: int) -> Dataset:
     return dataset
 
 
+def refuse_if_busy(db: Session, dataset: Dataset) -> None:
+    if job.is_busy(db, dataset.id):
+        raise HTTPException(409, "This dataset is still being processed")
+
+
+class JobStarted(BaseModel):
+    dataset_id: int
+    job_id: int
+
+
+def start_ingest(db: Session, dataset: Dataset, demo: bool = False) -> JobStarted:
+    try:
+        started = job.start(db, dataset, demo)
+    except RedisError:
+        raise HTTPException(503, "The job queue is unavailable, try again shortly") from None
+    return JobStarted(dataset_id=dataset.id, job_id=started.id)
+
+
 def store_file(
     db: Session, user: User, upload: UploadFile, kind: str, dataset_id: int | None, name: str
 ) -> DatasetOut:
@@ -68,6 +87,7 @@ def store_file(
         db.flush()  # need the id for the folder; rolled back if the file is refused
     else:
         dataset = get_dataset(db, dataset_id)
+        refuse_if_busy(db, dataset)
     limit = get_settings().max_upload_mb * storage.CHUNK
     storage.save_upload(upload.file, storage.upload_dir(dataset.id) / kind, filename, limit)
     files = storage.uploaded_files(dataset.id)
@@ -157,9 +177,19 @@ def save_mapping(db: Session, dataset: Dataset, confirmed: dict[str, dict[str, s
     dataset.mapping = confirmed
 
 
-@router.post("/{dataset_id}/mapping")
-def confirm_mapping(dataset_id: int, body: MappingBody, db: DbSession, user: Editor) -> DatasetOut:
+@router.post("/{dataset_id}/mapping", status_code=202)
+def confirm_mapping(dataset_id: int, body: MappingBody, db: DbSession, user: Editor) -> JobStarted:
+    """Save the confirmed column mapping and queue the ingest job."""
     dataset = get_dataset(db, dataset_id)
+    refuse_if_busy(db, dataset)
     save_mapping(db, dataset, body.mapping)
-    db.commit()
-    return dataset_out(dataset)
+    return start_ingest(db, dataset)
+
+
+@router.post("/demo", status_code=202)
+def load_demo(db: DbSession, user: Editor) -> JobStarted:
+    """A synthetic company with planted anomalies, no upload needed."""
+    dataset = Dataset(name="Demo company (synthetic)", created_by=user.id)
+    db.add(dataset)
+    db.flush()
+    return start_ingest(db, dataset, demo=True)

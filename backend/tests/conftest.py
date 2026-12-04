@@ -16,6 +16,8 @@ from app.core.db import get_engine, sqlalchemy_url
 from app.core.security import create_access_token, password_hash
 from app.main import app
 from app.models import Base, User
+from app.services.ingest import job as ingest_job
+from app.workers import tasks
 
 PASSWORD = "correct-horse-battery"
 
@@ -56,6 +58,29 @@ def db(database):
 @pytest.fixture
 def client():
     return TestClient(app)
+
+
+class FakeQueue:
+    """Records jobs instead of sending them to Redis; `run_all` plays the worker."""
+
+    def __init__(self):
+        self.jobs = []
+
+    def enqueue(self, name, *args, **kwargs):
+        self.jobs.append((name, args))
+
+    def run_all(self):
+        while self.jobs:
+            name, args = self.jobs.pop(0)
+            assert name == ingest_job.TASK
+            tasks.ingest_dataset(*args)
+
+
+@pytest.fixture
+def queue(monkeypatch):
+    fake = FakeQueue()
+    monkeypatch.setattr(ingest_job, "get_queue", lambda: fake)
+    return fake
 
 
 @pytest.fixture

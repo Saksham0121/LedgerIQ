@@ -41,7 +41,7 @@ def test_check_reports_every_problem():
     assert mapping.check("gl_lines", list(debit_credit), debit_credit) == []
 
 
-def test_suggestion_and_confirm_endpoints(client, auth_header, monkeypatch, tmp_path):
+def test_suggestion_and_confirm_endpoints(client, auth_header, queue, monkeypatch, tmp_path):
     monkeypatch.setattr(get_settings(), "data_dir", tmp_path)
     headers = auth_header()
     csv = "Txn ID;Posting Dt;Acct;Amt\n1;2025-01-02;6100;10,00\n".encode("utf-16")
@@ -57,5 +57,5 @@ def test_suggestion_and_confirm_endpoints(client, auth_header, monkeypatch, tmp_
     assert client.post(url, headers=headers, json={"mapping": {}}).status_code == 422
     assert client.post(url, headers=headers, json={"mapping": {"gl_lines": {}}}).status_code == 422
     ok = client.post(url, headers=headers, json={"mapping": {"gl_lines": confirmed}})
-    assert ok.status_code == 200, ok.text
+    assert ok.status_code == 202, ok.text
     assert client.get("/api/datasets/999/mapping-suggestion", headers=headers).status_code == 404
