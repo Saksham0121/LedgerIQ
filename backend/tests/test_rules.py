@@ -1,4 +1,4 @@
-"""R1-R5 on tiny hand-made data, then their catch rate on the synthetic company."""
+"""Each rule on tiny hand-made data, then the catch rate of all of them on the synthetic company."""
 
 from datetime import date
 from decimal import Decimal
@@ -13,11 +13,12 @@ from app.services.enrich import enrich
 from app.services.schema import SCHEMAS
 
 
-def table(kind: str, rows: list[dict]) -> pl.DataFrame:
-    schema = SCHEMAS[kind]
+def table(kind: str, rows: list[dict], **extra: pl.DataType) -> pl.DataFrame:
+    """A canonical table; `extra` adds columns that enrichment would add (name=dtype)."""
+    schema = SCHEMAS.get(kind, {}) | extra
     data = [{col: row.get(col) for col in schema} for row in rows]
     for row in data:
-        if row["amount"] is not None:
+        if row.get("amount") is not None:
             row["amount"] = Decimal(str(row["amount"]))
     return pl.DataFrame(data, schema=schema)
 
@@ -159,6 +160,33 @@ def test_r5_claims_flags_split_expense_claims(tmp_path):
         ],
     )
     assert set(hits(tmp_path, "R5_claims", expenses=expenses)) == {"C1", "C2"}
+
+
+def test_r6_flags_invoices_just_under_the_limit(tmp_path):
+    limit = get_policy().approval_limit  # 5000, band starts 5% below
+    gl = table(
+        "gl_lines",
+        [
+            invoice("G1", 2, limit - 1),  # just below
+            invoice("G2", 3, limit * 0.95),  # edge of the band
+            invoice("G3", 4, limit * 0.94),  # below the band
+            invoice("G4", 5, limit),  # at the limit: needed approval anyway
+        ],
+    )
+    assert set(hits(tmp_path, "R6", gl_lines=gl)) == {"G1", "G2"}
+
+
+def test_r7_flags_a_category_the_account_does_not_expect(tmp_path):
+    rows = [
+        claim("C1", 1, 300, "Marriott", "lodging") | {"gl_account": "6100", "cats": ["rideshare"]},
+        claim("C2", 1, 300, "Marriott", "lodging") | {"gl_account": "6120", "cats": ["lodging"]},
+        claim("C3", 1, 30, "Odd Shop", "unknown") | {"gl_account": "6120", "cats": ["lodging"]},
+        claim("C4", 1, 30, "Netflix", "streaming") | {"gl_account": "6990", "cats": []},
+    ]
+    for row in rows:
+        row["expected_categories"] = row.pop("cats")
+    ex = table("expenses", rows, expected_categories=pl.List(pl.String))
+    assert set(hits(tmp_path, "R7", expenses=ex)) == {"C1"}
 
 
 @pytest.fixture(scope="module")
