@@ -34,6 +34,7 @@ from app.models import SEVERITIES, Dataset, FindingRaw, Rule
 
 log = logging.getLogger(__name__)
 RULES_DIR = Path(__file__).resolve().parents[3] / "rules"
+HOLIDAYS_FILE = Path(__file__).resolve().parents[3] / "config" / "holidays.yaml"
 DETECTOR = "rule"
 TABLES = ("gl_lines", "expenses", "vendors", "employees", "coa")
 HEADER_KEYS = {"name", "title", "description", "severity", "requires", "exposure_expr"}
@@ -135,6 +136,10 @@ def connect(folder: Path) -> duckdb.DuckDBPyConnection:
             con.read_parquet(str(path)).create_view(table)
     if (folder / "gl_lines.parquet").exists():
         con.execute(CHARGES)
+    con.execute("CREATE TABLE holidays (day DATE)")
+    days = yaml.safe_load(HOLIDAYS_FILE.read_text()) or []
+    if days:
+        con.executemany("INSERT INTO holidays VALUES (?)", [[d] for d in days])
     return con
 
 

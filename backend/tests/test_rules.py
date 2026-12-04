@@ -1,6 +1,6 @@
 """Each rule on tiny hand-made data, then the catch rate of all of them on the synthetic company."""
 
-from datetime import date
+from datetime import date, time
 from decimal import Decimal
 
 import polars as pl
@@ -187,6 +187,41 @@ def test_r7_flags_a_category_the_account_does_not_expect(tmp_path):
         row["expected_categories"] = row.pop("cats")
     ex = table("expenses", rows, expected_categories=pl.List(pl.String))
     assert set(hits(tmp_path, "R7", expenses=ex)) == {"C1"}
+
+
+def test_r8_flags_prohibited_categories(tmp_path):
+    ex = table(
+        "expenses",
+        [
+            claim("C1", 1, 15, "Netflix", "streaming"),
+            claim("C2", 1, 80, "DraftKings", "gambling"),
+            claim("C3", 1, 40, "Starbucks", "meals"),
+            claim("C4", 1, 40, "Odd Shop", None),
+        ],
+    )
+    assert set(hits(tmp_path, "R8", expenses=ex)) == {"C1", "C2"}
+
+
+def test_r9_flags_weekend_holiday_and_night_postings(tmp_path):
+    def at(txn_id, day, hour, month=3):
+        row = invoice(txn_id, 1, 900, number=txn_id)
+        return row | {"posting_date": date(2025, month, day), "posting_time": time(hour, 15)}
+
+    gl = table(
+        "gl_lines",
+        [
+            at("G1", 4, 10),  # Tuesday, office hours
+            at("G2", 8, 10),  # Saturday
+            at("G3", 4, 4, month=7),  # 4 July, a holiday (and 4am)
+            at("G4", 5, 23),  # Wednesday, 11pm
+            at("G5", 5, 5),  # Wednesday, 5am
+            at("G6", 5, 21),  # Wednesday, 9pm: still open
+        ],
+    )
+    found = hits(tmp_path, "R9", gl_lines=gl)
+    assert set(found) == {"G2", "G3", "G4", "G5"}
+    assert found["G3"]["details"]["reason"] == "holiday"
+    assert found["G2"]["details"]["reason"] == "weekend"
 
 
 @pytest.fixture(scope="module")
