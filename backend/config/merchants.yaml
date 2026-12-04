@@ -1,0 +1,34 @@
+# Known merchants by spend category. Matching ignores case, spaces and punctuation.
+# Merchants not listed here get the category "unknown" (the LLM fallback picks them up later).
+lodging: [Marriott, Hilton, Hyatt, Sheraton, Westin, Holiday Inn, Hampton Inn, Courtyard,
+  Fairfield Inn, Radisson, Best Western, Embassy Suites, Residence Inn, Aloft, La Quinta,
+  Four Seasons, Ritz Carlton, Kimpton, DoubleTree, Motel 6, Airbnb, Expedia]
+meals: [Starbucks, Blue Bottle, Peets Coffee, Dunkin, Chipotle, Sweetgreen, Panera Bread,
+  Shake Shack, Olive Garden, Chilis, Subway, Five Guys, Cheesecake Factory, PF Changs, Nandos,
+  Cava, Pret A Manger, Jersey Mikes, Jimmy Johns, Potbelly, Qdoba, Wingstop, Dennys, IHOP,
+  Outback Steakhouse, Red Lobster, Applebees, Buffalo Wild Wings, Noodles and Co,
+  Einstein Bagels, Tim Hortons, Corner Bakery, True Food Kitchen, Maggianos, BJs Brewhouse,
+  Panda Express, Taco Bell, McDonalds, Wendys, Chick-fil-A, In-N-Out, Portillos, Zaxbys,
+  Culvers, Habit Burger, Mod Pizza, Dominos, Pizza Hut, Seamless, DoorDash, Uber Eats,
+  Grubhub, Burger King, KFC, Costa Coffee]
+airline: [Delta, United, American Airlines, Southwest, JetBlue, Alaska Air, Frontier, Spirit,
+  Lufthansa, British Airways, Air Canada, Emirates, Air France, KLM, Hawaiian Airlines]
+car_rental: [Hertz, Avis, Enterprise, National, Budget, Sixt, Alamo, Thrifty, Dollar]
+rideshare: [Uber, Lyft, Yellow Cab, Curb, Via]
+parking: [SP Plus, LAZ Parking, ParkWhiz, SpotHero, ABM Parking, Impark, Ace Parking,
+  City Parking]
+fuel: [Shell, Chevron, ExxonMobil, BP, Marathon, Sunoco, Valero, Costco Gas, Circle K, Speedway]
+office_supplies: [Staples, Office Depot, Amazon Business, Target, Walmart, Uline, Quill,
+  FedEx Office, Best Buy]
+software: [GitHub, Atlassian, Zoom, Slack, Notion, Figma, Adobe, Dropbox, Canva, Grammarly,
+  JetBrains, Miro, Loom, Calendly, Zapier, Microsoft, Google Workspace, AWS]
+mileage: [Mileage, Mileage Reimbursement]
+training: [Coursera, Udemy, Pluralsight, OReilly, LinkedIn Learning, Skillsoft]
+# personal spend, prohibited by policy.yaml
+streaming: [Netflix, Spotify, Hulu, Disney Plus, HBO Max, Apple TV]
+fitness: [Planet Fitness, Equinox, Peloton, Orangetheory, 24 Hour Fitness]
+liquor: [Total Wine, BevMo, Drizly]
+gambling: [DraftKings, BetMGM, FanDuel, Caesars Sportsbook]
+gaming: [Steam Games, PlayStation Store, Xbox Store, Nintendo eShop]
+sports_club: [City Golf Club, Lakeside Tennis Club]
+wellness: [Zen Day Spa, Massage Envy]
