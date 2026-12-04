@@ -1,0 +1,11 @@
+# Uploaded amounts are converted to the base currency: 1 unit of <code> = <rate> base units.
+# Static rates, edit to match the period you are analysing.
+base: USD
+rates:
+  EUR: 1.08
+  GBP: 1.27
+  INR: 0.012
+  CAD: 0.73
+  AUD: 0.66
+  SGD: 0.75
+  JPY: 0.0067
