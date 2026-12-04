@@ -269,6 +269,62 @@ def test_r11_flags_days_over_the_mileage_cap(tmp_path):
     assert found["C1"]["exposure"] == Decimal("100.00")  # the part above the cap
 
 
+def test_r12_flags_payments_to_a_vendor_that_is_an_employee(tmp_path):
+    vendors = table(
+        "vendors",
+        [
+            {"vendor_id": "V1", "name": "Apex", "bank_account_hash": "b-emp"},
+            {"vendor_id": "V2", "name": "Bolt", "address": "12 Oak St, Austin "},
+            {"vendor_id": "V3", "name": "Crane", "address": "99 Elm St", "bank_account_hash": "b3"},
+        ],
+    )
+    employees = table(
+        "employees",
+        [
+            {"employee_id": "E1", "name": "Ann", "bank_account_hash": "b-emp"},
+            {"employee_id": "E2", "name": "Bob", "address": "12 OAK ST, AUSTIN"},
+        ],
+    )
+    gl = table(
+        "gl_lines",
+        [
+            invoice("G1", 1, 900, vendor="V1"),
+            invoice("G2", 1, 900, vendor="V2"),
+            invoice("G3", 1, 900, vendor="V3"),
+            invoice("G4", 2, -900, vendor="V1", account="2000"),
+        ],
+    )
+    found = hits(tmp_path, "R12", gl_lines=gl, vendors=vendors, employees=employees)
+    assert set(found) == {"G1", "G2"}
+    assert found["G1"]["details"]["matched_on"] == "bank account"
+    assert found["G2"]["details"]["employee_id"] == "E2"
+
+
+def test_r13_flags_a_big_payment_to_a_new_vendor(tmp_path):
+    rows = [invoice(f"G{i}", 1 + i % 20, 500 + i, vendor=f"V{i}") for i in range(40)]
+    for row in rows:
+        row["vendor_age_days"] = 400
+    rows += [
+        invoice("N1", 10, 40000, vendor="NEW") | {"vendor_age_days": 5},  # new and big
+        invoice("N2", 11, 520, vendor="NEW") | {"vendor_age_days": 6},  # new, ordinary amount
+        invoice("O1", 12, 40000, vendor="OLD") | {"vendor_age_days": 400},  # big, old vendor
+    ]
+    gl = table("gl_lines", rows, vendor_age_days=pl.Int64)
+    assert set(hits(tmp_path, "R13", gl_lines=gl)) == {"N1"}
+
+
+def test_r14_flags_self_approved_entries(tmp_path):
+    gl = table(
+        "gl_lines",
+        [
+            invoice("G1", 1, 900) | {"created_by": "EMP-1", "approved_by": "emp-1 "},
+            invoice("G2", 1, 900) | {"created_by": "EMP-1", "approved_by": "EMP-2"},
+            invoice("G3", 1, 900) | {"created_by": "EMP-1", "approved_by": None},
+        ],
+    )
+    assert set(hits(tmp_path, "R14", gl_lines=gl)) == {"G1"}
+
+
 @pytest.fixture(scope="module")
 def synthetic(tmp_path_factory):
     frames = generate()
