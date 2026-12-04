@@ -1,15 +1,13 @@
 """Each rule on tiny hand-made data, then the catch rate of all of them on the synthetic company."""
 
-from datetime import date, time
+from datetime import date, time, timedelta
 from decimal import Decimal
 
 import polars as pl
 import pytest
 
 from app.core.policy import get_policy
-from app.data_gen.generate import generate
-from app.services.detect import rules_engine
-from app.services.enrich import enrich
+from app.services.detect import rule_report, rules_engine
 from app.services.schema import SCHEMAS
 
 
@@ -325,29 +323,48 @@ def test_r14_flags_self_approved_entries(tmp_path):
     assert set(hits(tmp_path, "R14", gl_lines=gl)) == {"G1"}
 
 
+def test_r15_flags_late_claims(tmp_path):
+    days = get_policy().late_submit_days
+
+    def submitted(claim_id, after):
+        row = claim(claim_id, 1, 40, "Starbucks")
+        return row | {"submit_date": date(2025, 3, 1) + timedelta(days=after)}
+
+    ex = table("expenses", [submitted("C1", days + 1), submitted("C2", days), submitted("C3", 3)])
+    found = hits(tmp_path, "R15", expenses=ex)
+    assert set(found) == {"C1"}
+    assert found["C1"]["details"]["days_late"] == days + 1
+
+
 @pytest.fixture(scope="module")
 def synthetic(tmp_path_factory):
-    frames = generate()
-    labels = frames.pop("labels")
-    # drop the generator's clean merchant names so enrichment has to rebuild them
-    frames["expenses"] = frames["expenses"].with_columns(
-        pl.lit(None, pl.String).alias("merchant_clean"),
-        pl.lit(None, pl.String).alias("merchant_category"),
-    )
-    folder = tmp_path_factory.mktemp("synthetic")
-    for kind, frame in enrich(frames).items():
-        frame.write_parquet(folder / f"{kind}.parquet")
-    found, summary = rules_engine.evaluate(folder, rules_engine.load_rules(), get_policy())
-    return labels, found, summary
+    return rule_report.synthetic_run(tmp_path_factory.mktemp("synthetic"))
 
 
-@pytest.mark.parametrize("rule", ["R1", "R2", "R3", "R4", "R5"])
+RULES = [f"R{n}" for n in range(1, 16)]
+
+
+@pytest.mark.parametrize("rule", RULES)
 def test_catch_rate_on_synthetic_labels(synthetic, rule):
     labels, found, summary = synthetic
-    planted = set(labels.filter(pl.col("anomaly_type") == rule)["txn_id"])
-    flagged = {h["txn_id"] for h in found[rule]}
-    caught = len(planted & flagged) / len(planted)
-    assert caught > 0.9, f"{rule} caught {caught:.0%}: {summary[rule]}"
+    row = next(r for r in rule_report.score(labels, found, summary) if r["rule"] == rule)
+    assert row["status"] == "ok", row
+    assert row["catch_rate"] > 0.9, row
     # anything else it flags must at least be a planted anomaly of some kind
-    false_alarms = flagged - set(labels["txn_id"])
-    assert len(false_alarms) <= max(1, len(flagged) // 10), sorted(false_alarms)[:5]
+    assert row["false_alarms"] <= max(1, row["flagged"] // 10), row
+
+
+def test_score_counts_catches_and_false_alarms():
+    labels = pl.DataFrame(
+        {
+            "txn_id": ["A", "B", "C"],
+            "anomaly_type": ["R1", "R1", "R2"],
+            "exposure_amount": [1, 1, 1],
+        }
+    )
+    found = {"R1": [{"txn_id": "A"}, {"txn_id": "C"}, {"txn_id": "Z"}]}
+    summary = {"R1": {"hits": 3}, "R2": {"skipped": "missing gl_lines.vendor_id"}}
+    r1, r2 = rule_report.score(labels, found, summary)
+    assert (r1["planted"], r1["caught"], r1["catch_rate"]) == (2, 1, 0.5)
+    assert (r1["flagged"], r1["false_alarms"]) == (3, 1)  # C is another rule's anomaly, Z is clean
+    assert (r2["catch_rate"], r2["status"]) == (0.0, "missing gl_lines.vendor_id")

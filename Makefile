@@ -2,7 +2,7 @@ COMPOSE := docker compose
 DEV     := docker compose -f docker-compose.yml -f docker-compose.dev.yml
 
 .DEFAULT_GOAL := help
-.PHONY: help up down build logs ps dev dev-down test migrate migration seed data sizes
+.PHONY: help up down build logs ps dev dev-down test migrate migration seed data rules-report sizes
 
 help: ## Show available commands
 	@grep -E '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-10s %s\n", $$1, $$2}'
@@ -47,6 +47,9 @@ data: ## Generate the synthetic company into ./data/synthetic
 	mkdir -p data
 	$(COMPOSE) run --rm --build --no-deps --user "$$(id -u):$$(id -g)" -v "$(CURDIR)/data:/out" \
 	  api python -m app.data_gen --out /out/synthetic
+
+rules-report: ## Catch rate of every rule on the demo company
+	$(COMPOSE) run --rm --build --no-deps api python -m app.services.detect.rule_report
 
 sizes: ## Show image sizes
 	@docker image ls --format 'table {{.Repository}}:{{.Tag}}\t{{.Size}}' | grep -E 'REPOSITORY|ledgeriq'

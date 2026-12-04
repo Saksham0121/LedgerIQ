@@ -89,6 +89,18 @@ Policy values from `backend/config/policy.yaml` are written as `$approval_limit`
 | R3 | Duplicate expense claim: same employee, merchant, amount and day |
 | R4 | Two hotels on the same night |
 | R5 | Split purchase: same-day invoices from one vendor (or claims by one employee), each under the approval limit, together over it |
+| R6 | Invoice just under the approval limit (within 5%) |
+| R7 | Claim booked to an account that doesn't expect its merchant category |
+| R8 | Personal or prohibited merchant (streaming, gambling, gyms...) |
+| R9 | Posted on a weekend, a holiday in `backend/config/holidays.yaml`, or out of hours |
+| R10 | Negative entry with no matching original within 30 days |
+| R11 | Mileage over the daily cap |
+| R12 | Vendor shares a bank account or address with an employee |
+| R13 | New vendor paid more than 95% of all vendor payments |
+| R14 | Same person created and approved the entry |
+| R15 | Claim submitted more than 90 days late |
+
+`make rules-report` runs every rule on the demo company and prints how many planted anomalies each one caught.
 
 ## Develop
 
