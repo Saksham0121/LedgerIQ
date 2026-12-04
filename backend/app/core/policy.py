@@ -19,6 +19,7 @@ class Policy(BaseModel):
     just_below_pct: float = Field(gt=0, lt=1)
     duplicate_window_days: int = Field(gt=0)
     new_vendor_days: int = Field(gt=0)
+    reversal_window_days: int = Field(gt=0)
     prohibited_categories: list[str]
 
 

@@ -224,6 +224,51 @@ def test_r9_flags_weekend_holiday_and_night_postings(tmp_path):
     assert found["G2"]["details"]["reason"] == "weekend"
 
 
+def test_r10_flags_reversals_with_no_original(tmp_path):
+    rows = [
+        invoice("G1", 1, 700),
+        invoice("G2", 5, -700),  # reverses G1
+        invoice("G3", 6, -450, number="INV-9"),  # nothing to reverse
+        invoice("G4", 6, 450, account="2000", number="INV-9"),  # its AP side is positive
+        invoice("G5", 7, -50, account="2000"),  # AP lines are not reversals
+    ]
+    for row in rows:
+        row["account_type"] = "liability" if row["gl_account"] == "2000" else "expense"
+    gl = table("gl_lines", rows, account_type=pl.String)
+    found = hits(tmp_path, "R10", gl_lines=gl)
+    assert set(found) == {"G3"}
+    assert found["G3"]["exposure"] == Decimal("450.00")
+
+
+def test_r10_ignores_an_original_outside_the_window(tmp_path):
+    rows = [invoice("G1", 1, 700), invoice("G2", 1, -700) | {"posting_date": date(2025, 6, 1)}]
+    for row in rows:
+        row["account_type"] = "expense"
+    gl = table("gl_lines", rows, account_type=pl.String)
+    assert set(hits(tmp_path, "R10", gl_lines=gl)) == {"G2"}
+
+
+def test_r11_flags_days_over_the_mileage_cap(tmp_path):
+    cap = get_policy().mileage_daily_cap_km  # 400
+
+    def trip(claim_id, km, day=1, employee="E1"):
+        row = claim(claim_id, day, km, "Mileage", "mileage", employee=employee)
+        return row | {"mileage_km": float(km)}
+
+    ex = table(
+        "expenses",
+        [
+            trip("C1", cap + 100),  # one long day
+            trip("C2", 250, day=2),  # two trips that add up past the cap
+            trip("C3", 250, day=2),
+            trip("C4", 300, day=2, employee="E2"),
+        ],
+    )
+    found = hits(tmp_path, "R11", expenses=ex)
+    assert set(found) == {"C1", "C2", "C3"}
+    assert found["C1"]["exposure"] == Decimal("100.00")  # the part above the cap
+
+
 @pytest.fixture(scope="module")
 def synthetic(tmp_path_factory):
     frames = generate()

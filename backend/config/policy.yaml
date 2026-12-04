@@ -8,6 +8,7 @@ business_hours: [6, 22]
 just_below_pct: 0.05
 duplicate_window_days: 30
 new_vendor_days: 30
+reversal_window_days: 30
 prohibited_categories:
   - streaming
   - fitness
