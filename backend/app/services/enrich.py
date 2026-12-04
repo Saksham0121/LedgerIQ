@@ -95,3 +95,40 @@ def enrich_expenses(expenses: pl.DataFrame) -> pl.DataFrame:
         .otherwise(pl.col("merchant_category"))
         .alias("merchant_category"),
     )
+
+
+def _join(left: pl.DataFrame, right: pl.DataFrame, on: str, columns: dict[str, str]):
+    """Left-join `columns` (source -> new name) from a reference table, one row per key."""
+    picked = right.select(on, *(pl.col(s).alias(t) for s, t in columns.items())).unique(on)
+    return left.drop([t for t in columns.values() if t in left.columns]).join(
+        picked, on=on, how="left"
+    )
+
+
+def enrich(frames: dict[str, pl.DataFrame]) -> dict[str, pl.DataFrame]:
+    """Returns new frames; reference tables that were not uploaded are simply skipped."""
+    out = dict(frames)
+    gl, expenses = out.get("gl_lines"), out.get("expenses")
+    coa, vendors, employees = out.get("coa"), out.get("vendors"), out.get("employees")
+
+    if expenses is not None:
+        expenses = enrich_expenses(expenses)
+        if employees is not None:
+            expenses = _join(expenses, employees, "employee_id", {"manager_id": "manager_id"})
+        if coa is not None:
+            cols = {"type": "account_type", "expected_categories": "expected_categories"}
+            expenses = _join(expenses, coa, "gl_account", cols)
+        out["expenses"] = expenses
+
+    if gl is not None:
+        if coa is not None:
+            gl = _join(gl, coa, "gl_account", {"name": "coa_name", "type": "account_type"})
+            gl = gl.with_columns(pl.col("gl_account_name").fill_null(pl.col("coa_name"))).drop(
+                "coa_name"
+            )
+        if vendors is not None:
+            gl = _join(gl, vendors, "vendor_id", {"created_date": "vendor_created_date"})
+            age = (pl.col("posting_date") - pl.col("vendor_created_date")).dt.total_days()
+            gl = gl.with_columns(age.alias("vendor_age_days"))
+        out["gl_lines"] = gl
+    return out

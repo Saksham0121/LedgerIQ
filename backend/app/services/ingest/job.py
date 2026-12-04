@@ -12,6 +12,7 @@ from app.core.db import get_engine
 from app.core.redis import get_queue
 from app.data_gen.generate import generate
 from app.models import Dataset, DQReport, Job
+from app.services import enrich
 from app.services.ingest import clean, load, quality, storage
 
 log = logging.getLogger(__name__)
@@ -100,6 +101,7 @@ def run(job_id: int, demo: bool = False) -> None:
         _progress(db, job, 5)
         try:
             frames, reports = _from_generator(db, job) if demo else _from_uploads(db, job, dataset)
+            frames = enrich.enrich(frames)
             dataset.parquet_path = _write(dataset.id, frames)
             dataset.row_counts = {kind: r["rows_written"] for kind, r in reports.items()}
             dataset.status = "ready"
