@@ -17,12 +17,13 @@ from app.services.ingest import clean, load, quality, storage
 
 log = logging.getLogger(__name__)
 TIMEOUT = 600
+LONGEST_JOB = 1800  # the analysis job's timeout; any job older than this is presumed dead
 TASK = "app.workers.tasks.ingest_dataset"
 
 
 def is_busy(db: Session, dataset_id: int) -> bool:
     # shortcut: a job whose worker was killed stays "running"; stop trusting it after the timeout
-    cutoff = func.now() - timedelta(seconds=TIMEOUT + 60)
+    cutoff = func.now() - timedelta(seconds=LONGEST_JOB + 60)
     query = select(Job.id).where(
         Job.dataset_id == dataset_id,
         Job.status.in_(["queued", "running"]),
@@ -40,18 +41,20 @@ def start(db: Session, dataset: Dataset, demo: bool = False) -> Job:
     try:
         get_queue().enqueue(TASK, job.id, demo, job_timeout=TIMEOUT)
     except RedisError:
-        _fail(db, job, dataset, "The job queue is unavailable")
+        fail(db, job, "The job queue is unavailable", dataset)
         raise
     return job
 
 
-def _fail(db: Session, job: Job, dataset: Dataset, message: str) -> None:
+def fail(db: Session, job: Job, message: str, dataset: Dataset | None = None) -> None:
+    """Mark the job failed (and the dataset, when its data is now unusable)."""
     job.status, job.error, job.finished_at = "failed", message[:500], datetime.now(UTC)
-    dataset.status = "failed"
+    if dataset is not None:
+        dataset.status = "failed"
     db.commit()
 
 
-def _progress(db: Session, job: Job, percent: int) -> None:
+def progress(db: Session, job: Job, percent: int) -> None:
     job.progress = percent
     db.commit()
 
@@ -63,7 +66,7 @@ def _from_uploads(db: Session, job: Job, dataset: Dataset) -> tuple[dict, dict]:
         frames[kind], reports[kind] = clean.clean(
             load.read_table(path), kind, dataset.mapping[kind], path.name
         )
-        _progress(db, job, 5 + 80 * (number + 1) // len(files))
+        progress(db, job, 5 + 80 * (number + 1) // len(files))
     return frames, reports
 
 
@@ -76,7 +79,7 @@ def _from_generator(db: Session, job: Job) -> tuple[dict, dict]:
         for kind, f in frames.items()
     }
     frames["labels"] = labels
-    _progress(db, job, 85)
+    progress(db, job, 85)
     return frames, reports
 
 
@@ -98,7 +101,7 @@ def run(job_id: int, demo: bool = False) -> None:
             return
         dataset = db.get(Dataset, job.dataset_id)
         job.status, job.started_at = "running", datetime.now(UTC)
-        _progress(db, job, 5)
+        progress(db, job, 5)
         try:
             frames, reports = _from_generator(db, job) if demo else _from_uploads(db, job, dataset)
             frames = enrich.enrich(frames)
@@ -116,5 +119,5 @@ def run(job_id: int, demo: bool = False) -> None:
                 if isinstance(error, load.LoadError)
                 else f"Ingestion failed ({type(error).__name__}); see the worker log"
             )
-            _fail(db, job, dataset, message)
+            fail(db, job, message, dataset)
             raise

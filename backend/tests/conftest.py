@@ -12,10 +12,12 @@ from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, make_url, text
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.db import get_engine, sqlalchemy_url
 from app.core.security import create_access_token, password_hash
 from app.main import app
 from app.models import Base, User
+from app.services import analyze
 from app.services.detect import rule_report
 from app.services.ingest import job as ingest_job
 from app.workers import tasks
@@ -73,14 +75,15 @@ class FakeQueue:
     def run_all(self):
         while self.jobs:
             name, args = self.jobs.pop(0)
-            assert name == ingest_job.TASK
-            tasks.ingest_dataset(*args)
+            assert name in (ingest_job.TASK, analyze.TASK), name
+            getattr(tasks, name.rsplit(".", 1)[1])(*args)
 
 
 @pytest.fixture
 def queue(monkeypatch):
     fake = FakeQueue()
     monkeypatch.setattr(ingest_job, "get_queue", lambda: fake)
+    monkeypatch.setattr(analyze, "get_queue", lambda: fake)
     return fake
 
 
@@ -114,3 +117,9 @@ def synthetic(tmp_path_factory):
     Returns (folder, labels, rule hits, rule summary)."""
     folder = tmp_path_factory.mktemp("synthetic")
     return folder, *rule_report.synthetic_run(folder)
+
+
+@pytest.fixture
+def data_dir(monkeypatch, tmp_path):
+    monkeypatch.setattr(get_settings(), "data_dir", tmp_path / "data")
+    return tmp_path / "data"

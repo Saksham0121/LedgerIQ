@@ -11,6 +11,7 @@ from starlette.datastructures import UploadFile
 from app.api.deps import CurrentUser, DbSession, require_role
 from app.core.config import get_settings
 from app.models import Dataset, DQReport, User
+from app.services import analyze
 from app.services.ingest import job, load, mapping, storage
 from app.services.schema import SCHEMAS
 
@@ -71,8 +72,12 @@ class JobStarted(BaseModel):
 
 
 def start_ingest(db: Session, dataset: Dataset, demo: bool = False) -> JobStarted:
+    return queued(db, dataset, lambda: job.start(db, dataset, demo))
+
+
+def queued(db: Session, dataset: Dataset, start) -> JobStarted:
     try:
-        started = job.start(db, dataset, demo)
+        started = start()
     except RedisError:
         raise HTTPException(503, "The job queue is unavailable, try again shortly") from None
     return JobStarted(dataset_id=dataset.id, job_id=started.id)
@@ -194,6 +199,16 @@ def load_demo(db: DbSession, user: Editor) -> JobStarted:
     db.add(dataset)
     db.flush()
     return start_ingest(db, dataset, demo=True)
+
+
+@router.post("/{dataset_id}/analyze", status_code=202)
+def analyze_dataset(dataset_id: int, db: DbSession, user: Editor) -> JobStarted:
+    """Run every detector, then rank the findings into cases (and score them, on demo data)."""
+    dataset = get_dataset(db, dataset_id)
+    refuse_if_busy(db, dataset)
+    if not dataset.parquet_path:
+        raise HTTPException(409, "Load the data first: this dataset has not been ingested")
+    return queued(db, dataset, lambda: analyze.start(db, dataset))
 
 
 @router.get("/{dataset_id}/quality")

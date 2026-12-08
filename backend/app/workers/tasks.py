@@ -1,5 +1,6 @@
 from datetime import UTC, datetime
 
+from app.services import analyze
 from app.services.ingest import job
 
 
@@ -10,3 +11,7 @@ def ping() -> dict:
 
 def ingest_dataset(job_id: int, demo: bool = False) -> None:
     job.run(job_id, demo)
+
+
+def analyze_dataset(job_id: int) -> None:
+    analyze.run(job_id)

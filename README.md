@@ -115,6 +115,21 @@ These catch what no fixed rule describes. Each scores a transaction from 0 to 1 
 | `dept_drift` | A department's month at 1.5x its usual spend and a z-score above 3.5; the finding goes on the transactions that explain the jump |
 | `isolation_forest` | The most unusual 1% of transactions across 17 features, each with its top 3 SHAP reasons ("amount 14.7x this vendor's typical"). The model is saved to `/data/models/<dataset_id>/` |
 
+## Analysis
+
+One call runs every detector, ranks the results and, on the demo company, scores itself:
+
+```bash
+curl -s -X POST http://localhost/api/datasets/<id>/analyze -H "Authorization: Bearer $TOKEN"   # -> job_id
+```
+
+The job runs rules → statistics → ML → consolidation → evaluation, with progress on `GET /api/jobs/{id}`.
+
+- **Findings**: one per transaction, with every detector that fired kept as a badge. Risk = Σ(weight × score) × severity (low 1, medium 1.5, high 2) × log10($ exposure + 10). Starting weights are in `backend/config/weights.yaml`; after that the `detector_weights` table wins.
+- **Cases**: findings for the same vendor or employee, the same pattern and the same week. A case scores its best finding +10% per extra finding (at most +50%). Benford and vendor-matches-employee cases cover the whole year.
+- **Suppressions**: an (entity, detector) pair in `suppressions` is never flagged again ("this landlord always bills round amounts").
+- **Evaluation** (only when labels exist): precision@50/100/200, recall within a review budget of 2% of transactions, and $ found in the top k, per detector and for the weighted ranking against a plain union of all detectors. On the demo company the weighted ranking reaches precision@100 of 1.00 against 0.56 for the union.
+
 ## Develop
 
 ```bash
