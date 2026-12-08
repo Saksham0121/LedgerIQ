@@ -1,0 +1,30 @@
+# Starting weight of each detector in the risk score. Copied into the detector_weights table
+# the first time a detector is seen; after that the table wins (admins and feedback tune it).
+default: 0.5  # custom rules and anything not listed
+
+weights:
+  # rules: deterministic, so a hit is strong evidence
+  R1: 1.0
+  R2: 1.0
+  R3: 1.0
+  R4: 0.9
+  R5: 0.9
+  R5_claims: 0.9
+  R6: 0.7
+  R7: 0.8
+  R8: 1.0
+  R9: 0.5
+  R10: 0.8
+  R11: 0.8
+  R12: 1.0
+  R13: 0.9
+  R14: 0.9
+  R15: 0.5
+  # statistics: suggestive, not proof
+  peer_z: 0.6
+  frequency: 0.6
+  round_amount: 0.4
+  benford: 0.3
+  dept_drift: 0.3
+  # machine learning: unusual is not the same as wrong
+  isolation_forest: 0.4
