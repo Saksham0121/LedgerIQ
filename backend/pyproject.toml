@@ -21,6 +21,8 @@ dependencies = [
     "fastexcel>=0.12",
     "duckdb>=1.1",
     "rapidfuzz>=3.10",
+    "scikit-learn>=1.5",
+    "shap>=0.46",
 ]
 
 [dependency-groups]

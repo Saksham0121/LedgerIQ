@@ -102,6 +102,19 @@ Policy values from `backend/config/policy.yaml` are written as `$approval_limit`
 
 `make rules-report` runs every rule on the demo company and prints how many planted anomalies each one caught.
 
+## Statistical and ML detectors
+
+These catch what no fixed rule describes. Each scores a transaction from 0 to 1 and says why.
+
+| Detector | Flags |
+|---|---|
+| `peer_z` | Amount far above its peers (same account and vendor, or same department and expense type): robust z-score on log amounts, median and MAD, groups under 5 rows skipped |
+| `frequency` | A vendor or employee with 8+ transactions in a day and 3x its usual daily count |
+| `round_amount` | A whole-hundred amount from someone who almost never uses them |
+| `benford` | Every transaction of a vendor or employee (100+ rows) whose first digits break Benford's law by far more than chance allows. Weak evidence, so it scores low |
+| `dept_drift` | A department's month at 1.5x its usual spend and a z-score above 3.5; the finding goes on the transactions that explain the jump |
+| `isolation_forest` | The most unusual 1% of transactions across 17 features, each with its top 3 SHAP reasons ("amount 14.7x this vendor's typical"). The model is saved to `/data/models/<dataset_id>/` |
+
 ## Develop
 
 ```bash
