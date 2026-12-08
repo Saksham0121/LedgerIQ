@@ -336,17 +336,12 @@ def test_r15_flags_late_claims(tmp_path):
     assert found["C1"]["details"]["days_late"] == days + 1
 
 
-@pytest.fixture(scope="module")
-def synthetic(tmp_path_factory):
-    return rule_report.synthetic_run(tmp_path_factory.mktemp("synthetic"))
-
-
 RULES = [f"R{n}" for n in range(1, 16)]
 
 
 @pytest.mark.parametrize("rule", RULES)
 def test_catch_rate_on_synthetic_labels(synthetic, rule):
-    labels, found, summary = synthetic
+    _, labels, found, summary = synthetic
     row = next(r for r in rule_report.score(labels, found, summary) if r["rule"] == rule)
     assert row["status"] == "ok", row
     assert row["catch_rate"] > 0.9, row

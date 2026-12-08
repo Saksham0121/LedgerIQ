@@ -16,6 +16,7 @@ from app.core.db import get_engine, sqlalchemy_url
 from app.core.security import create_access_token, password_hash
 from app.main import app
 from app.models import Base, User
+from app.services.detect import rule_report
 from app.services.ingest import job as ingest_job
 from app.workers import tasks
 
@@ -105,3 +106,11 @@ def auth_header(make_user):
         return {"Authorization": f"Bearer {create_access_token(make_user(role).id)}"}
 
     return header
+
+
+@pytest.fixture(scope="session")
+def synthetic(tmp_path_factory):
+    """The demo company, enriched, in a Parquet folder, with every rule run on it once.
+    Returns (folder, labels, rule hits, rule summary)."""
+    folder = tmp_path_factory.mktemp("synthetic")
+    return folder, *rule_report.synthetic_run(folder)

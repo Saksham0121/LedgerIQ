@@ -26,11 +26,12 @@ from pathlib import Path
 
 import duckdb
 import yaml
-from sqlalchemy import delete, insert, select
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.policy import Policy, get_policy
-from app.models import SEVERITIES, Dataset, FindingRaw, Rule
+from app.models import SEVERITIES, Dataset, Rule
+from app.services.detect import findings
 
 log = logging.getLogger(__name__)
 RULES_DIR = Path(__file__).resolve().parents[3] / "rules"
@@ -235,26 +236,8 @@ def run(db: Session, dataset: Dataset) -> dict[str, dict]:
     hits, summary = evaluate(Path(dataset.parquet_path), rules, get_policy())
 
     by_name = {r.name: r for r in rules}
-    rows = [
-        {
-            "dataset_id": dataset.id,
-            "txn_id": hit["txn_id"],
-            "detector": DETECTOR,
-            "detector_name": name,
-            "score": 1.0,
-            "severity": by_name[name].severity,
-            "exposure": hit["exposure"],
-            "details": hit["details"],
-        }
-        for name, rule_hits in hits.items()
-        for hit in rule_hits
-    ]
-    db.execute(
-        delete(FindingRaw).where(
-            FindingRaw.dataset_id == dataset.id, FindingRaw.detector == DETECTOR
-        )
-    )
-    if rows:
-        db.execute(insert(FindingRaw), rows)
-    db.commit()
+    for name, rule_hits in hits.items():
+        for hit in rule_hits:
+            hit.update(score=1.0, severity=by_name[name].severity)
+    findings.replace(db, dataset.id, DETECTOR, hits)
     return summary
