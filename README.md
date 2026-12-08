@@ -130,6 +130,8 @@ The job runs rules → statistics → ML → consolidation → evaluation, with 
 - **Suppressions**: an (entity, detector) pair in `suppressions` is never flagged again ("this landlord always bills round amounts").
 - **Evaluation** (only when labels exist): precision@50/100/200, recall within a review budget of 2% of transactions, and $ found in the top k, per detector and for the weighted ranking against a plain union of all detectors. On the demo company the weighted ranking reaches precision@100 of 1.00 against 0.56 for the union.
 
+On 667k VynFi journal lines the whole analysis takes 14 s and peaks at 1.9 GB; see [docs/benchmarks.md](docs/benchmarks.md) for the timings and an honest look at where the weighted ranking loses.
+
 ## Develop
 
 ```bash
