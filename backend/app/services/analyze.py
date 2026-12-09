@@ -12,6 +12,7 @@ from app.models import Dataset, Job
 from app.services import consolidate, evaluate
 from app.services.detect import ml, rules_engine, stats
 from app.services.ingest.job import LONGEST_JOB, fail, progress
+from app.services.llm import explain
 
 log = logging.getLogger(__name__)
 TASK = "app.workers.tasks.analyze_dataset"
@@ -60,6 +61,10 @@ def run(job_id: int) -> None:
             dataset.status = "analyzed"
             job.status, job.finished_at = "finished", datetime.now(UTC)
             db.commit()
+            try:
+                explain.start(db, dataset)  # chained: the top cases get explanations next
+            except RedisError:
+                log.warning("dataset %s: could not queue explanations", dataset.id)
         except Exception as error:
             db.rollback()
             # the dataset itself is fine; only this run failed

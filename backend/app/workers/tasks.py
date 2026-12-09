@@ -2,6 +2,7 @@ from datetime import UTC, datetime
 
 from app.services import analyze
 from app.services.ingest import job
+from app.services.llm import explain
 
 
 def ping() -> dict:
@@ -15,3 +16,7 @@ def ingest_dataset(job_id: int, demo: bool = False) -> None:
 
 def analyze_dataset(job_id: int) -> None:
     analyze.run(job_id)
+
+
+def explain_cases(job_id: int) -> None:
+    explain.run(job_id)

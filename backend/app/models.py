@@ -101,6 +101,7 @@ class Job(Created, Base):
     status: Mapped[str] = mapped_column(String(16), default="queued")
     progress: Mapped[int] = mapped_column(default=0)
     error: Mapped[str | None]
+    note: Mapped[str | None]  # outcome worth showing that isn't an error, e.g. a skipped step
     started_at: Mapped[datetime | None]
     finished_at: Mapped[datetime | None]
 

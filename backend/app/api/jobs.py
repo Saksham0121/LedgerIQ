@@ -18,6 +18,7 @@ class JobOut(BaseModel):
     status: str
     progress: int
     error: str | None
+    note: str | None
     started_at: datetime | None
     finished_at: datetime | None
 

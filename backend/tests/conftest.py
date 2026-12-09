@@ -20,6 +20,7 @@ from app.models import Base, User
 from app.services import analyze
 from app.services.detect import rule_report
 from app.services.ingest import job as ingest_job
+from app.services.llm import explain
 from app.workers import tasks
 
 PASSWORD = "correct-horse-battery"
@@ -75,7 +76,7 @@ class FakeQueue:
     def run_all(self):
         while self.jobs:
             name, args = self.jobs.pop(0)
-            assert name in (ingest_job.TASK, analyze.TASK), name
+            assert name in (ingest_job.TASK, analyze.TASK, explain.TASK), name
             getattr(tasks, name.rsplit(".", 1)[1])(*args)
 
 
@@ -84,6 +85,7 @@ def queue(monkeypatch):
     fake = FakeQueue()
     monkeypatch.setattr(ingest_job, "get_queue", lambda: fake)
     monkeypatch.setattr(analyze, "get_queue", lambda: fake)
+    monkeypatch.setattr(explain, "get_queue", lambda: fake)
     return fake
 
 

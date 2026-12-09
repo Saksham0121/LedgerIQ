@@ -1,6 +1,56 @@
-"""PII masking for LLM payloads."""
+"""LLM layer with the API mocked: PII masking, cache, structured output, skipping without a key."""
 
+import json
+from types import SimpleNamespace
+
+import polars as pl
+import pytest
+from pydantic import SecretStr, ValidationError
+from sqlalchemy import select
+
+from app.core.config import get_settings
+from app.models import CaseExplanation, Dataset, Job
+from app.services import consolidate
+from app.services.detect import rules_engine
+from app.services.llm import client, explain
 from app.services.llm.pii import Masker, token
+
+
+@pytest.fixture
+def api_key(monkeypatch):
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", SecretStr("test-key"))
+
+
+@pytest.fixture
+def calls(monkeypatch):
+    """Replaces the API: records every payload, answers each case with its own facts."""
+    sent = []
+
+    def fake_ask(system, facts, output, max_tokens=8000):
+        sent.append(json.dumps(facts, default=str))
+        if output is explain.Explanations:
+            return explain.Explanations(
+                explanations=[
+                    explain.Explanation(
+                        case_ref=case["case_ref"],
+                        title=f"Potential anomaly: {case['pattern']}",
+                        explanation=f"{case['entity']} has {case['transactions_in_case']} "
+                        "unusual transactions.",
+                        why_flagged=[f"exposure {case['exposure']}"],
+                        possible_innocent_reasons=["a legitimate correction"],
+                        suggested_next_step="Pull the invoices.",
+                        confidence="high",
+                    )
+                    for case in facts["cases"]
+                ]
+            )
+        return output(merchants=[{"merchant": m, "category": "meals"} for m in facts["merchants"]])
+
+    monkeypatch.setattr(client, "ask", fake_ask)
+    return sent
+
+
+# -- masking ---------------------------------------------------------------
 
 
 def test_masker_swaps_names_and_ids_for_stable_tokens_and_back():
@@ -14,3 +64,98 @@ def test_masker_swaps_names_and_ids_for_stable_tokens_and_back():
     assert masked["ids"] == [apex] and masked["amount"] == 12.5
     assert masker.unmask(masked["note"]).startswith("Ann Lee paid Apex LLC; Ann Lee approved")
     assert token("EMP", "EMP-0014") == ann  # stable, so cache keys stay stable
+
+
+# -- structured output --------------------------------------------------------
+
+
+def test_explanation_schema_rejects_missing_fields_and_unknown_confidence():
+    good = {
+        "case_ref": "C1",
+        "title": "t",
+        "explanation": "e",
+        "why_flagged": ["w"],
+        "possible_innocent_reasons": ["p"],
+        "suggested_next_step": "s",
+        "confidence": "medium",
+    }
+    assert explain.Explanation.model_validate(good).confidence == "medium"
+    with pytest.raises(ValidationError):
+        explain.Explanation.model_validate(good | {"confidence": "certain"})
+    with pytest.raises(ValidationError):
+        explain.Explanation.model_validate({k: v for k, v in good.items() if k != "why_flagged"})
+    with pytest.raises(ValidationError):
+        explain.Explanation.model_validate(good | {"fraud": True})  # no extra fields
+
+
+def test_client_turns_refusals_and_cut_offs_into_errors(api_key, monkeypatch):
+    usage = SimpleNamespace(input_tokens=10, output_tokens=5, cache_read_input_tokens=0)
+
+    def fake_client(stop_reason, parsed):
+        response = SimpleNamespace(
+            stop_reason=stop_reason, parsed_output=parsed, usage=usage, _request_id="req_1"
+        )
+        parse = lambda **kwargs: response  # noqa: E731
+        return SimpleNamespace(messages=SimpleNamespace(parse=parse))
+
+    monkeypatch.setattr(client, "_client", lambda: fake_client("end_turn", "ok"))
+    assert client.ask("s", {}, explain.Explanations) == "ok"
+    for stop in ("refusal", "max_tokens"):
+        monkeypatch.setattr(client, "_client", lambda stop=stop: fake_client(stop, None))
+        with pytest.raises(client.LLMError):
+            client.ask("s", {}, explain.Explanations)
+
+
+# -- explanations on the synthetic company ---------------------------------------
+
+
+@pytest.fixture
+def analysed(db, synthetic):
+    folder = synthetic[0]
+    dataset = Dataset(name="demo", status="ready", parquet_path=str(folder))
+    db.add(dataset)
+    db.commit()
+    rules_engine.run(db, dataset)
+    consolidate.run(db, dataset)
+    return dataset
+
+
+def test_explanations_are_cached_and_never_carry_real_names(db, analysed, api_key, calls):
+    first = explain.explain(db, analysed, top_n=12)
+    assert first["explained"] == 12 and first["cached"] == 0
+    assert 0 < first["calls"] <= 12  # similar cases share a call
+
+    names = set()
+    folder = analysed.parquet_path
+    for file, columns in (
+        ("employees.parquet", ["name", "employee_id"]),
+        ("vendors.parquet", ["name", "vendor_id"]),
+    ):
+        frame = pl.read_parquet(f"{folder}/{file}", columns=columns)
+        names |= {v for c in columns for v in frame[c].drop_nulls().to_list()}
+    payload = "\n".join(calls)
+    leaked = sorted(n for n in names if n.lower() in payload.lower())
+    assert leaked == [], leaked[:5]
+    assert "VEN_" in payload or "EMP_" in payload
+
+    stored = db.scalars(select(CaseExplanation)).all()
+    assert len(stored) == 12
+    shown = " ".join(e.explanation["explanation"] for e in stored)
+    assert "VEN_" not in shown and "EMP_" not in shown  # swapped back for display
+    assert any(name in shown for name in names)
+
+    calls.clear()
+    again = explain.explain(db, analysed, top_n=12)
+    assert again == {"cases": 12, "cached": 12, "calls": 0, "explained": 12}
+    assert calls == []
+
+
+def test_without_a_key_the_job_finishes_with_a_note(db, analysed, monkeypatch):
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", None)
+    job = Job(type="explain", dataset_id=analysed.id)
+    db.add(job)
+    db.commit()
+    explain.run(job.id)
+    db.expire_all()
+    job = db.get(Job, job.id)
+    assert (job.status, job.error, job.note) == ("finished", None, explain.NO_KEY)

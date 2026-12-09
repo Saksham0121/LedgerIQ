@@ -132,6 +132,15 @@ The job runs rules → statistics → ML → consolidation → evaluation, with 
 
 On 667k VynFi journal lines the whole analysis takes 14 s and peaks at 1.9 GB; see [docs/benchmarks.md](docs/benchmarks.md) for the timings and an honest look at where the weighted ranking loses.
 
+## Explanations (Claude)
+
+After each analysis, the top 50 cases get a plain-English explanation: title, what happened, why it was flagged, possible innocent reasons, a suggested next step and a confidence level. They are stored in `case_explanations`. Set `ANTHROPIC_API_KEY` in `.env` to turn this on; without it the step is skipped and the job says so. The model is `LLM_MODEL` (default `claude-haiku-5-5`).
+
+- **Facts only.** Claude sees a fact sheet per case (detector results, key fields of up to 5 transactions, SHAP reasons, policy values), never the dataset. It is told to say "potential anomaly", never to accuse.
+- **No names leave.** Employee and vendor names and IDs become stable tokens (`EMP_3F09A1`, `VEN_77C2D0`) before sending, and are swapped back for display.
+- **Paid once.** Answers are cached in Postgres by a hash of the prompt version and the facts, so re-running an analysis costs nothing for cases that didn't change. Similar cases share one call.
+- **Unknown merchants** (not in `merchants.yaml`) are categorized by Claude in one batched, cached call before the rules run.
+
 ## Develop
 
 ```bash
