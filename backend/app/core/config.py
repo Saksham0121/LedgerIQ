@@ -16,6 +16,11 @@ class Settings(BaseSettings):
     jwt_secret: SecretStr = Field(min_length=32)
     jwt_expire_minutes: int = 60
 
+    # LLM explanations; without a key those steps are skipped, never failed
+    anthropic_api_key: SecretStr | None = None
+    llm_model: str = "claude-haiku-5-5"  # the plan's small model for narration
+    llm_timeout_seconds: float = Field(default=60, gt=0)
+
     # Only read by `python -m app.seed`
     admin_email: str | None = None
     admin_password: SecretStr | None = None
