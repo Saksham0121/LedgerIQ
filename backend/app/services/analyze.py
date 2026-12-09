@@ -12,7 +12,7 @@ from app.models import Dataset, Job
 from app.services import consolidate, evaluate
 from app.services.detect import ml, rules_engine, stats
 from app.services.ingest.job import LONGEST_JOB, fail, progress
-from app.services.llm import explain
+from app.services.llm import explain, merchants
 
 log = logging.getLogger(__name__)
 TASK = "app.workers.tasks.analyze_dataset"
@@ -20,6 +20,7 @@ TIMEOUT = LONGEST_JOB
 
 # each step and the progress reached when it finishes
 STEPS = [
+    ("merchant categories", merchants.classify_unknown, 15),
     ("rules", rules_engine.run, 30),
     ("statistics", stats.run, 50),
     ("machine learning", ml.run, 75),

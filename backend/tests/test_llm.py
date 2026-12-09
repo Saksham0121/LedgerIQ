@@ -1,6 +1,7 @@
 """LLM layer with the API mocked: PII masking, cache, structured output, skipping without a key."""
 
 import json
+from datetime import date
 from types import SimpleNamespace
 
 import polars as pl
@@ -12,7 +13,7 @@ from app.core.config import get_settings
 from app.models import CaseExplanation, Dataset, Job
 from app.services import consolidate
 from app.services.detect import rules_engine
-from app.services.llm import client, explain
+from app.services.llm import client, explain, merchants
 from app.services.llm.pii import Masker, token
 
 
@@ -159,3 +160,30 @@ def test_without_a_key_the_job_finishes_with_a_note(db, analysed, monkeypatch):
     db.expire_all()
     job = db.get(Job, job.id)
     assert (job.status, job.error, job.note) == ("finished", None, explain.NO_KEY)
+
+
+# -- merchant category fallback ---------------------------------------------------
+
+
+def test_unknown_merchants_get_a_category_once(db, tmp_path, api_key, calls):
+    pl.DataFrame(
+        {
+            "claim_id": ["C1", "C2", "C3"],
+            "employee_id": ["EMP-1"] * 3,
+            "employee_name": ["Ann Lee"] * 3,
+            "expense_date": [date(2025, 3, 3)] * 3,
+            "merchant_clean": ["Zorbo Cafe", "Zorbo Cafe", "Starbucks"],
+            "merchant_category": ["unknown", "unknown", "meals"],
+        }
+    ).write_parquet(tmp_path / "expenses.parquet")
+    dataset = Dataset(name="t", status="ready", parquet_path=str(tmp_path))
+    db.add(dataset)
+    db.commit()
+
+    assert merchants.classify_unknown(db, dataset) == {"unknown": 1, "categorized": 1}
+    assert (
+        pl.read_parquet(tmp_path / "expenses.parquet")["merchant_category"].to_list()
+        == ["meals"] * 3
+    )
+    assert merchants.classify_unknown(db, dataset) == {"unknown": 0}
+    assert len(calls) == 1
