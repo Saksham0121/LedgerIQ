@@ -29,12 +29,14 @@ import yaml
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.core.config import get_settings
 from app.core.policy import Policy, get_policy
 from app.models import SEVERITIES, Dataset, Rule
 from app.services.detect import findings
 
 log = logging.getLogger(__name__)
 RULES_DIR = Path(__file__).resolve().parents[3] / "rules"
+SANDBOX_MEMORY = "2GB"
 HOLIDAYS_FILE = Path(__file__).resolve().parents[3] / "config" / "holidays.yaml"
 DETECTOR = "rule"
 TABLES = ("gl_lines", "expenses", "vendors", "employees", "coa")
@@ -116,6 +118,21 @@ def load_rules(folder: Path = RULES_DIR) -> list[RuleFile]:
     return rules
 
 
+def custom_dir() -> Path:
+    return get_settings().data_dir / "rules" / "custom"
+
+
+def all_rules() -> list[RuleFile]:
+    """The shipped rules plus the custom ones saved from Ask."""
+    rules = load_rules()
+    if custom_dir().exists():
+        rules += load_rules(custom_dir())
+    names = [r.name.lower() for r in rules]
+    if len(names) != len(set(names)):
+        raise RuleFileError("a custom rule shares a name with another rule")
+    return rules
+
+
 def sync(db: Session, rules: list[RuleFile]) -> None:
     """Mirror the rule files into the rules table; `enabled` stays whatever an admin set."""
     existing = {r.name: r for r in db.scalars(select(Rule).where(Rule.is_custom.is_(False)))}
@@ -141,7 +158,18 @@ def connect(folder: Path) -> duckdb.DuckDBPyConnection:
     days = yaml.safe_load(HOLIDAYS_FILE.read_text()) or []
     if days:
         con.executemany("INSERT INTO holidays VALUES (?)", [[d] for d in days])
+    # Sandbox: from here on only this dataset's table files can be read. No other file, no URL,
+    # no ATTACH/COPY/INSTALL, and the settings can't be changed back by a query.
+    files = [str(folder / f"{t}.parquet") for t in TABLES if (folder / f"{t}.parquet").exists()]
+    con.execute(f"SET allowed_paths = [{', '.join(_quote(f) for f in files)}]")
+    con.execute("SET enable_external_access = false")
+    con.execute(f"SET memory_limit = '{SANDBOX_MEMORY}'")
+    con.execute("SET lock_configuration = true")
     return con
+
+
+def _quote(text: str) -> str:
+    return "'" + text.replace("'", "''") + "'"
 
 
 def available_columns(con: duckdb.DuckDBPyConnection) -> set[str]:
@@ -229,10 +257,9 @@ def run(db: Session, dataset: Dataset) -> dict[str, dict]:
     """Run the enabled rules on a ready dataset and replace its rule findings."""
     if not dataset.parquet_path:
         raise ValueError(f"dataset {dataset.id} has no Parquet files yet")
-    rules = load_rules()
-    sync(db, rules)
+    sync(db, load_rules())  # custom rules got their row when they were saved
     enabled = set(db.scalars(select(Rule.name).where(Rule.enabled.is_(True))))
-    rules = [r for r in rules if r.name in enabled]
+    rules = [r for r in all_rules() if r.name in enabled]
     hits, summary = evaluate(Path(dataset.parquet_path), rules, get_policy())
 
     by_name = {r.name: r for r in rules}

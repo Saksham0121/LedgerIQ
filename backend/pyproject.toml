@@ -24,6 +24,7 @@ dependencies = [
     "scikit-learn>=1.5",
     "shap>=0.46",
     "anthropic>=1.0",
+    "sqlglot>=25",
 ]
 
 [dependency-groups]
