@@ -34,7 +34,7 @@ TEMPLATE_VERSION = "explain-v1"  # bump when the prompt or fact sheet changes
 TOP_N = 50
 BATCH = 5
 TXNS_PER_CASE = 5
-NO_KEY = "Skipped: set ANTHROPIC_API_KEY to get plain-English explanations"
+NO_KEY = "Skipped: set ANTHROPIC_API_KEY or GEMINI_API_KEY to get plain-English explanations"
 
 SYSTEM = """You explain potential anomalies found in a company's accounting data to an auditor.
 

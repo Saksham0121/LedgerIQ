@@ -26,7 +26,9 @@ def ask(body: AskBody, db: DbSession, user: CurrentUser) -> dict:
     """English question -> checked, sandboxed SQL and its results (always with the SQL)."""
     dataset = ready(db, body.dataset_id)
     if not client.available():
-        raise HTTPException(503, "Ask needs ANTHROPIC_API_KEY to be set on the server")
+        raise HTTPException(
+            503, "Ask needs ANTHROPIC_API_KEY or GEMINI_API_KEY to be set on the server"
+        )
     try:
         return nl_to_sql.answer(db, dataset, body.question)
     except client.LLMError as error:

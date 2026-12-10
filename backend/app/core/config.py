@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     anthropic_api_key: SecretStr | None = None
     llm_model: str = "claude-haiku-5-5"  # the plan's small model for narration
     llm_sql_model: str = "claude-sonnet-5-5"  # the plan's larger model for question -> SQL
+    gemini_api_key: SecretStr | None = None  # used only when no Anthropic key is set
+    gemini_model: str = "gemini-2.5-flash"
     llm_timeout_seconds: float = Field(default=60, gt=0)
 
     # Only read by `python -m app.seed`

@@ -56,7 +56,7 @@ def classify_unknown(db: Session, dataset: Dataset) -> dict:
     if not unknown:
         return {"unknown": 0}
     if not client.available():
-        return {"unknown": len(unknown), "skipped": "no ANTHROPIC_API_KEY"}
+        return {"unknown": len(unknown), "skipped": "no LLM API key"}
 
     masker = Masker.for_dataset(path.parent)
     masked = {name: masker.mask(name) for name in unknown}

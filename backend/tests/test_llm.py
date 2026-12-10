@@ -105,6 +105,57 @@ def test_client_turns_refusals_and_cut_offs_into_errors(api_key, monkeypatch):
             client.ask("s", {}, explain.Explanations)
 
 
+def test_claude_wins_when_both_keys_are_set_else_gemini(monkeypatch):
+    settings = get_settings()
+    monkeypatch.setattr(settings, "anthropic_api_key", None)
+    monkeypatch.setattr(settings, "gemini_api_key", None)
+    assert client.provider() is None and not client.available()
+    monkeypatch.setattr(settings, "gemini_api_key", SecretStr("g"))
+    assert client.provider() == "gemini"
+    monkeypatch.setattr(settings, "anthropic_api_key", SecretStr("a"))
+    assert client.provider() == "claude"
+
+
+def test_gemini_answers_are_validated_and_failures_become_errors(monkeypatch):
+    from google.genai import errors as genai_errors
+
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", None)
+    monkeypatch.setattr(get_settings(), "gemini_api_key", SecretStr("g"))
+    usage = SimpleNamespace(
+        prompt_token_count=10, candidates_token_count=5, cached_content_token_count=None
+    )
+    good = explain.Explanations(explanations=[])
+    sent = {}
+
+    def fake_gemini(finish, parsed, error=None):
+        def generate_content(**kwargs):
+            sent.update(kwargs)
+            if error:
+                raise error
+            candidate = SimpleNamespace(finish_reason=SimpleNamespace(name=finish))
+            return SimpleNamespace(candidates=[candidate], parsed=parsed, usage_metadata=usage)
+
+        return SimpleNamespace(models=SimpleNamespace(generate_content=generate_content))
+
+    monkeypatch.setattr(client, "_gemini", lambda: fake_gemini("STOP", good))
+    assert client.ask("system", {"a": 1}, explain.Explanations) is good
+    assert sent["config"].response_schema is explain.Explanations
+    assert sent["config"].system_instruction == "system" and sent["contents"] == '{"a": 1}'
+
+    for finish, parsed, error, message in (
+        ("SAFETY", None, None, "declined"),
+        ("MAX_TOKENS", None, None, "cut off"),
+        ("STOP", {"not": "validated"}, None, "cut off"),
+        (None, None, genai_errors.APIError(429, {}), "rate limited"),
+        (None, None, genai_errors.APIError(403, {}), "key was rejected"),
+    ):
+        monkeypatch.setattr(
+            client, "_gemini", lambda f=finish, p=parsed, e=error: fake_gemini(f, p, e)
+        )
+        with pytest.raises(client.LLMError, match=message):
+            client.ask("s", {}, explain.Explanations)
+
+
 # -- explanations on the synthetic company ---------------------------------------
 
 

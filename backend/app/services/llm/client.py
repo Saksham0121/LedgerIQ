@@ -1,11 +1,15 @@
-"""The one place that talks to Claude: model and time-out from settings, SDK retries, and a
-log line with the token usage of every call."""
+"""The one place that talks to an LLM: Claude when ANTHROPIC_API_KEY is set, else Gemini when
+GEMINI_API_KEY is set. Model and time-out from settings, SDK retries, and a log line with the
+token usage of every call."""
 
 import json
 import logging
 from functools import lru_cache
 
 import anthropic
+from google import genai
+from google.genai import errors as genai_errors
+from google.genai import types as genai_types
 from pydantic import BaseModel
 
 from app.core.config import get_settings
@@ -18,9 +22,21 @@ class LLMError(RuntimeError):
     """The call failed or its answer can't be used. Messages are safe to show."""
 
 
-def available() -> bool:
-    key = get_settings().anthropic_api_key
+def _has(key) -> bool:
     return bool(key and key.get_secret_value())
+
+
+def provider() -> str | None:
+    settings = get_settings()
+    if _has(settings.anthropic_api_key):
+        return "claude"
+    if _has(settings.gemini_api_key):
+        return "gemini"
+    return None
+
+
+def available() -> bool:
+    return provider() is not None
 
 
 @lru_cache
@@ -33,6 +49,18 @@ def _client() -> anthropic.Anthropic:
     )
 
 
+@lru_cache
+def _gemini() -> genai.Client:
+    settings = get_settings()
+    return genai.Client(
+        api_key=settings.gemini_api_key.get_secret_value(),
+        http_options=genai_types.HttpOptions(
+            timeout=int(settings.llm_timeout_seconds * 1000),  # milliseconds
+            retry_options=genai_types.HttpRetryOptions(attempts=MAX_RETRIES + 1),
+        ),
+    )
+
+
 def ask[T: BaseModel](
     system: str,
     facts: dict,
@@ -41,9 +69,12 @@ def ask[T: BaseModel](
     model: str | None = None,
     effort: str = "low",  # narration from given facts needs little thought
 ) -> T:
-    """Send `facts` as JSON and get back an `output` instance (structured output, validated)."""
-    if not available():
-        raise LLMError("No ANTHROPIC_API_KEY is set")
+    """Send `facts` as JSON and get back an `output` instance (structured output, validated).
+    `model` and `effort` apply to Claude; Gemini always uses GEMINI_MODEL."""
+    if provider() == "gemini":
+        return _ask_gemini(system, facts, output, max_tokens)
+    if provider() is None:
+        raise LLMError("No ANTHROPIC_API_KEY or GEMINI_API_KEY is set")
     model = model or get_settings().llm_model
     try:
         response = _client().messages.parse(
@@ -77,3 +108,41 @@ def ask[T: BaseModel](
     if response.stop_reason == "max_tokens" or response.parsed_output is None:
         raise LLMError("The model's answer was cut off or incomplete")
     return response.parsed_output
+
+
+def _ask_gemini[T: BaseModel](system: str, facts: dict, output: type[T], max_tokens: int) -> T:
+    model = get_settings().gemini_model
+    try:
+        response = _gemini().models.generate_content(
+            model=model,
+            contents=json.dumps(facts, default=str),
+            config=genai_types.GenerateContentConfig(
+                system_instruction=system,
+                max_output_tokens=max_tokens,
+                response_mime_type="application/json",
+                response_schema=output,
+            ),
+        )
+    except genai_errors.APIError as error:
+        if error.code in (401, 403) or (error.code == 400 and "API key" in str(error)):
+            raise LLMError("The Gemini API key was rejected") from error
+        if error.code == 429:
+            raise LLMError("Still rate limited by the Gemini API after retries") from error
+        raise LLMError(f"The Gemini API returned {error.code}") from error
+    except OSError as error:  # httpx connection and time-out errors
+        raise LLMError("Could not reach the Gemini API") from error
+
+    usage = response.usage_metadata
+    log.info(
+        "llm %s: %s in, %s out, %s from cache",
+        model,
+        usage.prompt_token_count if usage else None,
+        usage.candidates_token_count if usage else None,
+        (usage.cached_content_token_count or 0) if usage else 0,
+    )
+    finish = response.candidates[0].finish_reason if response.candidates else None
+    if finish is None or finish.name in ("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII"):
+        raise LLMError("The model declined to answer")
+    if finish.name == "MAX_TOKENS" or not isinstance(response.parsed, output):
+        raise LLMError("The model's answer was cut off or incomplete")
+    return response.parsed
