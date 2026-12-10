@@ -1,0 +1,83 @@
+from typing import Annotated, Literal
+
+from fastapi import APIRouter, Depends, HTTPException
+from pydantic import BaseModel, Field
+from sqlalchemy import select
+
+from app.api.ask import ready
+from app.api.deps import CurrentUser, DbSession, require_role
+from app.models import Rule, User
+from app.services.detect import custom_rules, rules_engine, sql_guard
+
+router = APIRouter(prefix="/rules", tags=["rules"])
+Admin = Annotated[User, Depends(require_role("admin"))]
+Editor = Annotated[User, Depends(require_role("admin", "reviewer"))]
+
+
+class RuleOut(BaseModel):
+    id: int
+    name: str
+    title: str | None
+    description: str | None
+    severity: str
+    requires: list[str]
+    enabled: bool
+    is_custom: bool
+
+
+def rule_out(row: Rule, files: dict) -> RuleOut:
+    meta = files.get(row.name)
+    return RuleOut(
+        id=row.id,
+        name=row.name,
+        title=meta.title if meta else None,
+        description=meta.description if meta else None,
+        severity=row.severity,
+        requires=row.requires,
+        enabled=row.enabled,
+        is_custom=row.is_custom,
+    )
+
+
+@router.get("")
+def list_rules(db: DbSession, user: CurrentUser) -> list[RuleOut]:
+    files = {r.name: r for r in rules_engine.all_rules()}
+    rules_engine.sync(db, rules_engine.load_rules())  # a fresh install lists rules before any run
+    return [rule_out(r, files) for r in db.scalars(select(Rule).order_by(Rule.id))]
+
+
+class RulePatch(BaseModel):
+    enabled: bool
+
+
+@router.patch("/{rule_id}")
+def set_enabled(rule_id: int, body: RulePatch, db: DbSession, user: Admin) -> RuleOut:
+    row = db.get(Rule, rule_id) if 0 < rule_id < 2**31 else None
+    if row is None:
+        raise HTTPException(404, "Rule not found")
+    row.enabled = body.enabled
+    db.commit()
+    return rule_out(row, {r.name: r for r in rules_engine.all_rules()})
+
+
+class CustomRule(BaseModel):
+    dataset_id: int  # the query is checked and test-run against this dataset
+    name: str = Field(max_length=40)
+    title: str = Field(min_length=3, max_length=200)
+    description: str = Field(max_length=1000)
+    severity: Literal["low", "medium", "high"]
+    requires: list[str] = Field(max_length=30)
+    exposure_expr: str = Field(max_length=200)
+    sql: str = Field(min_length=10, max_length=20_000)
+
+
+@router.post("/custom", status_code=201)
+def save_custom(body: CustomRule, db: DbSession, user: Editor) -> RuleOut:
+    """Save a query from Ask as a rule that runs with every analysis."""
+    dataset = ready(db, body.dataset_id)
+    meta = body.model_dump(exclude={"dataset_id", "sql"})
+    try:
+        row = custom_rules.save(db, dataset, meta, body.sql, user.id)
+    except (ValueError, sql_guard.SqlRejected) as error:
+        raise HTTPException(422, str(error)) from None
+    return rule_out(row, {r.name: r for r in rules_engine.all_rules()})
