@@ -10,7 +10,7 @@ import anthropic
 from google import genai
 from google.genai import errors as genai_errors
 from google.genai import types as genai_types
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from app.core.config import get_settings
 
@@ -120,7 +120,8 @@ def _ask_gemini[T: BaseModel](system: str, facts: dict, output: type[T], max_tok
                 system_instruction=system,
                 max_output_tokens=max_tokens,
                 response_mime_type="application/json",
-                response_schema=output,
+                # response_schema rejects additionalProperties, which our strict models send
+                response_json_schema=output.model_json_schema(),
             ),
         )
     except genai_errors.APIError as error:
@@ -143,6 +144,9 @@ def _ask_gemini[T: BaseModel](system: str, facts: dict, output: type[T], max_tok
     finish = response.candidates[0].finish_reason if response.candidates else None
     if finish is None or finish.name in ("SAFETY", "PROHIBITED_CONTENT", "BLOCKLIST", "SPII"):
         raise LLMError("The model declined to answer")
-    if finish.name == "MAX_TOKENS" or not isinstance(response.parsed, output):
+    if finish.name == "MAX_TOKENS" or not response.text:
         raise LLMError("The model's answer was cut off or incomplete")
-    return response.parsed
+    try:
+        return output.model_validate_json(response.text)
+    except ValidationError as error:
+        raise LLMError("The model's answer did not match the expected format") from error

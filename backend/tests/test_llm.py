@@ -124,33 +124,37 @@ def test_gemini_answers_are_validated_and_failures_become_errors(monkeypatch):
     usage = SimpleNamespace(
         prompt_token_count=10, candidates_token_count=5, cached_content_token_count=None
     )
-    good = explain.Explanations(explanations=[])
+    good = '{"explanations": []}'
     sent = {}
 
-    def fake_gemini(finish, parsed, error=None):
+    def fake_gemini(finish, text, error=None):
         def generate_content(**kwargs):
             sent.update(kwargs)
             if error:
                 raise error
             candidate = SimpleNamespace(finish_reason=SimpleNamespace(name=finish))
-            return SimpleNamespace(candidates=[candidate], parsed=parsed, usage_metadata=usage)
+            return SimpleNamespace(candidates=[candidate], text=text, usage_metadata=usage)
 
         return SimpleNamespace(models=SimpleNamespace(generate_content=generate_content))
 
     monkeypatch.setattr(client, "_gemini", lambda: fake_gemini("STOP", good))
-    assert client.ask("system", {"a": 1}, explain.Explanations) is good
-    assert sent["config"].response_schema is explain.Explanations
+    assert client.ask("system", {"a": 1}, explain.Explanations) == explain.Explanations(
+        explanations=[]
+    )
+    schema = sent["config"].response_json_schema
+    assert schema == explain.Explanations.model_json_schema()
     assert sent["config"].system_instruction == "system" and sent["contents"] == '{"a": 1}'
 
-    for finish, parsed, error, message in (
+    for finish, text, error, message in (
         ("SAFETY", None, None, "declined"),
         ("MAX_TOKENS", None, None, "cut off"),
-        ("STOP", {"not": "validated"}, None, "cut off"),
+        ("MAX_TOKENS", '{"explan', None, "cut off"),
+        ("STOP", '{"not": "validated"}', None, "expected format"),
         (None, None, genai_errors.APIError(429, {}), "rate limited"),
         (None, None, genai_errors.APIError(403, {}), "key was rejected"),
     ):
         monkeypatch.setattr(
-            client, "_gemini", lambda f=finish, p=parsed, e=error: fake_gemini(f, p, e)
+            client, "_gemini", lambda f=finish, t=text, e=error: fake_gemini(f, t, e)
         )
         with pytest.raises(client.LLMError, match=message):
             client.ask("s", {}, explain.Explanations)

@@ -24,7 +24,7 @@ x-app-env: &app-env
   JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env}
   ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
   GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-  GEMINI_MODEL: ${GEMINI_MODEL:-gemini-2.5-flash}
+  GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash}
 
 services:
   postgres:

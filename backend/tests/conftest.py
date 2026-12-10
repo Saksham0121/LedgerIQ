@@ -149,3 +149,10 @@ def analysed(db, synthetic):
     consolidate.run(db, dataset)
     evaluate.run(db, dataset)
     return dataset
+
+
+@pytest.fixture(autouse=True)
+def no_llm_keys(monkeypatch):
+    """Tests never call a real LLM, whatever keys the developer's .env holds."""
+    monkeypatch.setattr(get_settings(), "anthropic_api_key", None)
+    monkeypatch.setattr(get_settings(), "gemini_api_key", None)
