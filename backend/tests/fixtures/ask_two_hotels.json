@@ -1,0 +1,9 @@
+{
+  "name": "two_hotels_same_night",
+  "title": "Employees with two hotels on the same night",
+  "description": "Lodging claims by one employee at two different hotels for the same date.",
+  "severity": "medium",
+  "requires": ["expenses.employee_id", "expenses.expense_date", "expenses.merchant_category"],
+  "exposure_expr": "amount",
+  "sql": "SELECT second.claim_id AS txn_id, second.amount, second.employee_id, second.expense_date,\n       second.merchant_clean AS hotel, first.merchant_clean AS other_hotel\nFROM expenses AS first\nJOIN expenses AS second\n  ON first.employee_id = second.employee_id\n AND first.expense_date = second.expense_date\n AND first.claim_id < second.claim_id\n AND first.merchant_clean <> second.merchant_clean\nWHERE first.merchant_category = 'lodging' AND second.merchant_category = 'lodging'\nORDER BY second.amount DESC"
+}

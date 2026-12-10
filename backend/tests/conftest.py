@@ -125,3 +125,27 @@ def synthetic(tmp_path_factory):
 def data_dir(monkeypatch, tmp_path):
     monkeypatch.setattr(get_settings(), "data_dir", tmp_path / "data")
     return tmp_path / "data"
+
+
+@pytest.fixture
+def analysed(db, synthetic):
+    """The demo company with rules run, cases built and evaluated (no stats or ML: faster)."""
+    from app.models import Dataset
+    from app.services import consolidate, evaluate
+    from app.services.detect import rules_engine
+
+    labels = synthetic[0] / "labels.parquet"
+    if not labels.exists():
+        synthetic[1].write_parquet(labels)  # evaluation reads them from the dataset folder
+    dataset = Dataset(
+        name="demo",
+        status="analyzed",
+        parquet_path=str(synthetic[0]),
+        row_counts={"gl_lines": 1, "expenses": 1},
+    )
+    db.add(dataset)
+    db.commit()
+    rules_engine.run(db, dataset)
+    consolidate.run(db, dataset)
+    evaluate.run(db, dataset)
+    return dataset

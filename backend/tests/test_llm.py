@@ -11,8 +11,6 @@ from sqlalchemy import select
 
 from app.core.config import get_settings
 from app.models import CaseExplanation, Dataset, Job
-from app.services import consolidate
-from app.services.detect import rules_engine
 from app.services.llm import client, explain, merchants
 from app.services.llm.pii import Masker, token
 
@@ -108,17 +106,6 @@ def test_client_turns_refusals_and_cut_offs_into_errors(api_key, monkeypatch):
 
 
 # -- explanations on the synthetic company ---------------------------------------
-
-
-@pytest.fixture
-def analysed(db, synthetic):
-    folder = synthetic[0]
-    dataset = Dataset(name="demo", status="ready", parquet_path=str(folder))
-    db.add(dataset)
-    db.commit()
-    rules_engine.run(db, dataset)
-    consolidate.run(db, dataset)
-    return dataset
 
 
 def test_explanations_are_cached_and_never_carry_real_names(db, analysed, api_key, calls):
