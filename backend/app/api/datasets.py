@@ -1,9 +1,10 @@
+from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from redis.exceptions import RedisError
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
@@ -11,7 +12,7 @@ from starlette.datastructures import UploadFile
 from app.api.deps import CurrentUser, DbSession, require_role
 from app.core.config import get_settings
 from app.models import Dataset, DQReport, User
-from app.services import analyze
+from app.services import analyze, insights
 from app.services.ingest import job, load, mapping, storage
 from app.services.schema import SCHEMAS
 
@@ -209,6 +210,45 @@ def analyze_dataset(dataset_id: int, db: DbSession, user: Editor) -> JobStarted:
     if not dataset.parquet_path:
         raise HTTPException(409, "Load the data first: this dataset has not been ingested")
     return queued(db, dataset, lambda: analyze.start(db, dataset))
+
+
+class DatasetSummary(DatasetOut):
+    row_counts: dict
+    created_at: datetime
+
+
+class DatasetPage(BaseModel):
+    items: list[DatasetSummary]
+    total: int
+
+
+@router.get("")
+def list_datasets(
+    db: DbSession,
+    user: CurrentUser,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> DatasetPage:
+    total = db.scalar(select(func.count()).select_from(Dataset))
+    rows = db.scalars(select(Dataset).order_by(Dataset.id.desc()).limit(limit).offset(offset))
+    return DatasetPage(
+        items=[
+            DatasetSummary(
+                **dataset_out(d).model_dump(), row_counts=d.row_counts, created_at=d.created_at
+            )
+            for d in rows
+        ],
+        total=total,
+    )
+
+
+@router.get("/{dataset_id}/overview")
+def overview(dataset_id: int, db: DbSession, user: CurrentUser) -> dict:
+    """KPIs, money at risk by department and by detector, and the monthly trend."""
+    dataset = get_dataset(db, dataset_id)
+    if not dataset.parquet_path:
+        raise HTTPException(409, "Load the data first: this dataset has not been ingested")
+    return insights.overview(db, dataset)
 
 
 @router.get("/{dataset_id}/quality")

@@ -52,6 +52,7 @@ def test_bigger_dollars_and_stronger_detectors_rank_higher():
 
 
 def findings_frame(rows: list[tuple]) -> pl.DataFrame:
+    rows = [r if len(r) == 8 else (*r, "low", "Ops") for r in rows]  # default severity, dept
     return pl.DataFrame(
         rows,
         schema={
@@ -61,6 +62,8 @@ def findings_frame(rows: list[tuple]) -> pl.DataFrame:
             "day": pl.Date,
             "risk_score": pl.Float64,
             "exposure": pl.Float64,
+            "severity": pl.String,
+            "department": pl.String,
         },
         orient="row",
     )
@@ -71,8 +74,8 @@ def test_cases_group_entity_pattern_and_week_with_a_bonus_per_extra_finding():
     findings, cases = consolidate.group(
         findings_frame(
             [
-                ("A", "R3", "E1", monday, 10.0, 100.0),
-                ("B", "R3", "E1", wednesday, 6.0, 50.0),
+                ("A", "R3", "E1", monday, 10.0, 100.0, "high", "Sales"),
+                ("B", "R3", "E1", wednesday, 6.0, 50.0, "low", "Sales"),
                 ("C", "R3", "E1", next_week, 4.0, 10.0),  # another week
                 ("D", "R8", "E1", monday, 3.0, 10.0),  # another pattern
                 ("E", "benford", "V9", monday, 1.0, 5.0),  # entity-wide: weeks don't split it
@@ -87,6 +90,7 @@ def test_cases_group_entity_pattern_and_week_with_a_bonus_per_extra_finding():
     top = cases.row(0, named=True)
     assert (top["pattern"], top["count"], top["exposure"]) == ("R3", 2, 150.0)
     assert top["risk_score"] == pytest.approx(10.0 * 1.1)  # best + 10% for one extra finding
+    assert (top["severity"], top["department"]) == ("high", "Sales")  # the worst, the commonest
 
 
 def test_case_bonus_is_capped():

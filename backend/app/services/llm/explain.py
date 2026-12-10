@@ -11,7 +11,6 @@ from itertools import groupby
 from pathlib import Path
 from typing import Literal
 
-import polars as pl
 from pydantic import BaseModel, ConfigDict
 from redis.exceptions import RedisError
 from sqlalchemy import delete, insert, select
@@ -22,6 +21,7 @@ from app.core.db import get_engine
 from app.core.policy import get_policy
 from app.core.redis import get_queue
 from app.models import Case, CaseExplanation, Dataset, Finding, FindingRaw, Job
+from app.services import consolidate
 from app.services.detect import rules_engine
 from app.services.ingest.job import fail, progress
 from app.services.llm import cache, client
@@ -111,19 +111,6 @@ class Explanations(BaseModel):
     explanations: list[Explanation]
 
 
-def _transactions(folder: Path, txn_ids: list[str]) -> dict[str, dict]:
-    rows = {}
-    for table, fields in TXN_FIELDS.items():
-        path = folder / f"{table}.parquet"
-        if not path.exists():
-            continue
-        frame = pl.scan_parquet(path)
-        present = [f for f in fields if f in frame.collect_schema()]
-        found = frame.select(present).filter(pl.col(present[0]).is_in(txn_ids)).collect()
-        rows |= {r[present[0]]: r for r in found.iter_rows(named=True)}
-    return rows
-
-
 def fact_sheets(db: Session, dataset: Dataset, cases: list[Case]) -> dict[int, dict]:
     """case id -> the facts an explanation may use (not masked yet)."""
     findings = db.scalars(
@@ -139,8 +126,8 @@ def fact_sheets(db: Session, dataset: Dataset, cases: list[Case]) -> dict[int, d
         )
     ):
         raw.setdefault(hit.txn_id, []).append(hit)
-    rows = _transactions(Path(dataset.parquet_path), txn_ids)
-    rules = {r.name: f"{r.title}: {r.description}" for r in rules_engine.load_rules()}
+    rows = consolidate.transaction_rows(Path(dataset.parquet_path), txn_ids, TXN_FIELDS)
+    rules = {r.name: f"{r.title}: {r.description}" for r in rules_engine.all_rules()}
     by_case: dict[int, list[Finding]] = {}
     for finding in findings:
         by_case.setdefault(finding.case_id, []).append(finding)

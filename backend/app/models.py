@@ -161,6 +161,8 @@ class Case(Created, Base):
     entity: Mapped[str] = mapped_column(String(200))
     risk_score: Mapped[float]
     exposure: Mapped[Decimal]
+    severity: Mapped[str] = mapped_column(String(8), server_default="low")  # worst finding's
+    department: Mapped[str | None] = mapped_column(String(100), index=True)
     status: Mapped[str] = mapped_column(String(16), default="open")
 
 

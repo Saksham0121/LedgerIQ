@@ -1,6 +1,6 @@
 from fastapi import FastAPI
 
-from app.api import auth, datasets, health, jobs, system
+from app.api import ask, auth, cases, datasets, evaluation, health, jobs, rules, system
 
 app = FastAPI(
     title="LedgerIQ API",
@@ -15,3 +15,7 @@ app.include_router(auth.router, prefix="/api")
 app.include_router(system.router, prefix="/api")
 app.include_router(datasets.router, prefix="/api")
 app.include_router(jobs.router, prefix="/api")
+app.include_router(cases.router, prefix="/api")
+app.include_router(rules.router, prefix="/api")
+app.include_router(ask.router, prefix="/api")
+app.include_router(evaluation.router, prefix="/api")

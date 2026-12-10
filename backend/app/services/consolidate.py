@@ -45,31 +45,74 @@ def sync_weights(db: Session, names: set[str]) -> dict[str, float]:
 
 
 def entities(folder: Path, txn_ids: pl.Series) -> pl.DataFrame:
-    """txn_id -> entity (vendor, else the creator, for GL lines; employee for claims) and day."""
+    """txn_id -> entity (vendor, else the creator, for GL lines; employee for claims), day and
+    department."""
     parts = []
     gl, claims = folder / "gl_lines.parquet", folder / "expenses.parquet"
     if gl.exists():
+        frame = pl.scan_parquet(gl)
         parts.append(
-            pl.scan_parquet(gl).select(
+            frame.select(
                 "txn_id",
                 entity=pl.coalesce("vendor_id", "created_by"),
                 day=pl.col("posting_date"),
+                department=_optional(frame, "department"),
             )
         )
     if claims.exists():
+        frame = pl.scan_parquet(claims)
         parts.append(
-            pl.scan_parquet(claims).select(
-                txn_id="claim_id", entity="employee_id", day=pl.col("expense_date")
+            frame.select(
+                txn_id="claim_id",
+                entity="employee_id",
+                day=pl.col("expense_date"),
+                department=_optional(frame, "department"),
             )
         )
     if not parts:
-        return pl.DataFrame(schema={"txn_id": pl.String, "entity": pl.String, "day": pl.Date})
+        return pl.DataFrame(
+            schema={
+                "txn_id": pl.String,
+                "entity": pl.String,
+                "day": pl.Date,
+                "department": pl.String,
+            }
+        )
     return (
         pl.concat(parts)
         .filter(pl.col("txn_id").is_in(txn_ids.implode()))
         .unique("txn_id", keep="first")
         .collect()
     )
+
+
+ID_COLUMNS = {"gl_lines": "txn_id", "expenses": "claim_id"}
+
+
+def transaction_rows(
+    folder: Path, txn_ids: list[str], fields: dict[str, list[str]] | None = None
+) -> dict[str, dict]:
+    """txn_id -> its row from gl_lines or expenses (all columns, or `fields` per table)."""
+    rows = {}
+    for table, key in ID_COLUMNS.items():
+        path = folder / f"{table}.parquet"
+        if not path.exists() or not txn_ids:
+            continue
+        frame = pl.scan_parquet(path)
+        columns = list(frame.collect_schema())
+        wanted = [c for c in (fields or {}).get(table, columns) if c in columns]
+        found = frame.filter(pl.col(key).is_in(txn_ids)).select(wanted).collect()
+        rows |= {r[key]: r | {"table": table} for r in found.iter_rows(named=True)}
+    return rows
+
+
+def _optional(frame: pl.LazyFrame, column: str) -> pl.Expr:
+    return pl.col(column) if column in frame.collect_schema() else pl.lit(None, pl.String)
+
+
+def _worst(column: str = "severity") -> pl.Expr:
+    rank = pl.col(column).replace_strict(SEVERITY, return_dtype=pl.Float64)
+    return pl.col(column).sort_by(rank).last()
 
 
 def score(raw: pl.DataFrame, weights: dict[str, float]) -> pl.DataFrame:
@@ -85,6 +128,7 @@ def score(raw: pl.DataFrame, weights: dict[str, float]) -> pl.DataFrame:
         .agg(
             weighted=pl.col("part").sum(),
             multiplier=pl.col("multiplier").max(),
+            severity=_worst(),
             exposure=pl.col("exposure").max(),
             detectors=pl.col("detector_name").unique(maintain_order=True),
         )
@@ -112,6 +156,8 @@ def group(findings: pl.DataFrame) -> tuple[pl.DataFrame, pl.DataFrame]:
             best=pl.col("risk_score").max(),
             count=pl.len(),
             exposure=pl.col("exposure").sum(),
+            severity=_worst(),
+            department=pl.col("department").drop_nulls().mode().sort().first(),
         )
         .with_columns(
             risk_score=pl.col("best")
@@ -161,7 +207,7 @@ def run(db: Session, dataset: Dataset) -> dict[str, int]:
 
     weights = sync_weights(db, set(kept["detector_name"].unique()))
     findings = score(kept, weights).join(
-        kept.select("txn_id", "entity", "day").unique("txn_id"), on="txn_id"
+        kept.select("txn_id", "entity", "day", "department").unique("txn_id"), on="txn_id"
     )
     findings, cases = group(findings)
 
@@ -175,6 +221,8 @@ def run(db: Session, dataset: Dataset) -> dict[str, int]:
                 {
                     "dataset_id": dataset.id,
                     "pattern": c["pattern"],
+                    "severity": c["severity"],
+                    "department": c["department"],
                     "entity": c["entity"][:200],
                     "risk_score": round(c["risk_score"], 4),
                     "exposure": _money(c["exposure"]),

@@ -141,6 +141,23 @@ After each analysis, the top 50 cases get a plain-English explanation: title, wh
 - **Paid once.** Answers are cached in Postgres by a hash of the prompt version and the facts, so re-running an analysis costs nothing for cases that didn't change. Similar cases share one call.
 - **Unknown merchants** (not in `merchants.yaml`) are categorized by Claude in one batched, cached call before the rules run.
 
+## Ask the ledger
+
+`POST /api/ask` turns a question ("employees with two hotels on the same night") into one DuckDB
+query, runs it and returns the SQL with the rows. The model (`LLM_SQL_MODEL`, Claude Sonnet 5.5 by
+default) sees table schemas, three masked sample values per column, the policy and a few shipped
+rules, never the data. Every query is checked with sqlglot (one SELECT, known tables and columns,
+no file, URL or settings functions) and runs in a DuckDB connection that can read only that
+dataset's files, with a 10 second time-out and a 1,000 row cap. A rejected draft goes back to the
+model once with the error.
+
+`GET /api/ask/suggestions` lists five questions worth asking. `POST /api/rules/custom` saves a
+query as a rule file under `/data/rules/custom/`; it then runs with every analysis.
+
+Other read endpoints for the frontend: `GET /api/datasets`, `/api/datasets/{id}/overview`,
+`/api/cases` (filters, sorting, paging), `/api/cases/{id}`, `/api/rules`, `PATCH /api/rules/{id}`
+(admin) and `/api/eval/{dataset_id}`.
+
 ## Develop
 
 ```bash
