@@ -30,7 +30,7 @@ dev-down: ## Stop the dev stack
 
 test: .env ## Backend lint + tests (separate test database), frontend lint + build
 	$(COMPOSE) run --rm --build test
-	cd frontend && npm ci --no-audit --no-fund && npm run lint && npm run build
+	cd frontend && npm ci --no-audit --no-fund && npm run lint && npm test && npm run build
 
 migrate: .env ## Apply database migrations
 	$(COMPOSE) run --rm --build api alembic upgrade head
