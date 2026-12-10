@@ -15,6 +15,7 @@ import polars as pl
 from app.core.config import get_settings
 
 MIN_LENGTH = 3  # shorter strings would match inside ordinary words
+TOKEN = re.compile(r"\b(?:EMP|VEN)_[0-9A-F]{6}\b")
 
 
 def token(kind: str, ident: str) -> str:
@@ -28,11 +29,13 @@ class Masker:
         """`people` is (kind, id, display name or None) for every employee and vendor."""
         self.to_token: dict[str, str] = {}
         self.to_display: dict[str, str] = {}
+        self.to_ident: dict[str, str] = {}
         for kind, ident, name in people:
             if not ident:
                 continue
             tok = token(kind, ident)
             self.to_display[tok] = name or ident
+            self.to_ident[tok] = ident
             for text in (ident, name):
                 if text and len(text.strip()) >= MIN_LENGTH:
                     self.to_token[text.strip().lower()] = tok
@@ -44,7 +47,7 @@ class Masker:
             if known
             else None
         )
-        self._tokens = re.compile(r"\b(?:EMP|VEN)_[0-9A-F]{6}\b")
+        self._tokens = TOKEN
 
     @classmethod
     def for_dataset(cls, folder: Path) -> "Masker":

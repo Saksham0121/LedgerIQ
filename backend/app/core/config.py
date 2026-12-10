@@ -19,6 +19,7 @@ class Settings(BaseSettings):
     # LLM explanations; without a key those steps are skipped, never failed
     anthropic_api_key: SecretStr | None = None
     llm_model: str = "claude-haiku-5-5"  # the plan's small model for narration
+    llm_sql_model: str = "claude-sonnet-5-5"  # the plan's larger model for question -> SQL
     llm_timeout_seconds: float = Field(default=60, gt=0)
 
     # Only read by `python -m app.seed`

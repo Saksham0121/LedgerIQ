@@ -33,11 +33,18 @@ def _client() -> anthropic.Anthropic:
     )
 
 
-def ask[T: BaseModel](system: str, facts: dict, output: type[T], max_tokens: int = 8000) -> T:
+def ask[T: BaseModel](
+    system: str,
+    facts: dict,
+    output: type[T],
+    max_tokens: int = 8000,
+    model: str | None = None,
+    effort: str = "low",  # narration from given facts needs little thought
+) -> T:
     """Send `facts` as JSON and get back an `output` instance (structured output, validated)."""
     if not available():
         raise LLMError("No ANTHROPIC_API_KEY is set")
-    model = get_settings().llm_model
+    model = model or get_settings().llm_model
     try:
         response = _client().messages.parse(
             model=model,
@@ -45,7 +52,7 @@ def ask[T: BaseModel](system: str, facts: dict, output: type[T], max_tokens: int
             system=system,
             messages=[{"role": "user", "content": json.dumps(facts, default=str)}],
             output_format=output,
-            output_config={"effort": "low"},  # narration from given facts needs little thought
+            output_config={"effort": effort},
         )
     except anthropic.AuthenticationError as error:
         raise LLMError("The Claude API key was rejected") from error
