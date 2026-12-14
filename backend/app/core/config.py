@@ -15,6 +15,7 @@ class Settings(BaseSettings):
 
     jwt_secret: SecretStr = Field(min_length=32)
     jwt_expire_minutes: int = 60
+    auth_required: bool = True  # false: no login, everyone who can reach the app is the admin
 
     # LLM explanations; without a key those steps are skipped, never failed
     anthropic_api_key: SecretStr | None = None

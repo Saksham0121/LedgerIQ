@@ -18,12 +18,11 @@ const withAuth: Middleware = {
     if (token) request.headers.set('Authorization', `Bearer ${token}`)
     return request
   },
-  onResponse({ request, response }) {
+  onResponse({ response }) {
     // An expired or revoked token: sign in again, then come back (RequireAuth keeps the address).
-    // The login call itself reports its own 401.
-    if (response.status === 401 && !request.url.endsWith('/api/auth/login')) {
+    if (response.status === 401 && auth.token()) {
       auth.clear()
-      if (window.location.pathname !== '/login') window.location.reload()
+      window.location.reload()
     }
     return response
   },

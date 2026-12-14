@@ -2,10 +2,12 @@ import { useMutation } from '@tanstack/react-query'
 import { type FormEvent, useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router'
 import { api, auth, unwrap } from '@/api/client'
+import { Loading } from '@/components/states'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { useSession } from '@/lib/session'
 import { useTitle } from '@/lib/use-title'
 
 export function LoginPage() {
@@ -22,7 +24,9 @@ export function LoginPage() {
     },
   })
 
-  if (auth.token()) return <Navigate to={target} replace />
+  const session = useSession()
+  if (session === 'checking') return <Loading />
+  if (session === 'in') return <Navigate to={target} replace />
 
   const submit = (event: FormEvent) => {
     event.preventDefault()

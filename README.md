@@ -41,6 +41,8 @@ Open http://localhost and sign in with `ADMIN_EMAIL` and `ADMIN_PASSWORD`. On th
 
 Ask, Rules and Evaluation have an API but no page yet.
 
+To work without a login on your own computer, set `AUTH_REQUIRED=false` and `HTTP_PORT=127.0.0.1:80` in `.env` and run `make up`. Everyone who can reach the app is then the admin, so never do this on a server.
+
 To use the API directly, log in and check that the worker is processing jobs (admin only):
 
 ```bash

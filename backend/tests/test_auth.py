@@ -66,3 +66,14 @@ def test_seed_creates_admin_once_and_rejects_weak_passwords(db):
             seed_admin(db, "boss@example.test", weak)
     assert seed_admin(db, "Boss@example.test", "a-long-password-1").startswith("created")
     assert "unchanged" in seed_admin(db, "boss@example.test", "a-different-password")
+
+
+def test_without_a_login_everyone_is_the_first_admin(client, make_user, monkeypatch):
+    assert client.get("/api/auth/me").status_code == 401
+    monkeypatch.setattr(get_settings(), "auth_required", False)
+    assert client.get("/api/auth/me").status_code == 401  # nobody to act as yet
+    make_user("viewer")
+    make_user("admin")
+    for headers in ({}, bearer("expired.or.garbage")):
+        me = client.get("/api/auth/me", headers=headers)
+        assert me.json() == {"email": "admin@example.test", "role": "admin"}

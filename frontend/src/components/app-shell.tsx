@@ -3,8 +3,10 @@ import { BarChart3, Database, FlaskConical, LayoutDashboard, ListChecks, LogOut,
 import { useEffect, useState } from 'react'
 import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { auth } from '@/api/client'
+import { Loading } from '@/components/states'
 import { Button } from '@/components/ui/button'
 import { selectDataset, useDatasets, useSelectedDataset } from '@/lib/dataset'
+import { useSession } from '@/lib/session'
 import { applyTheme, currentTheme, type Theme } from '@/lib/theme'
 
 const NAV = [
@@ -104,9 +106,11 @@ export function AppShell() {
             <Button variant="ghost" size="icon" onClick={toggleTheme} aria-label={theme === 'dark' ? 'Use light theme' : 'Use dark theme'}>
               {theme === 'dark' ? <Sun /> : <Moon />}
             </Button>
-            <Button variant="ghost" size="icon" onClick={logout} aria-label="Sign out">
-              <LogOut />
-            </Button>
+            {auth.token() && (
+              <Button variant="ghost" size="icon" onClick={logout} aria-label="Sign out">
+                <LogOut />
+              </Button>
+            )}
           </div>
         </header>
         <main id="main" tabIndex={-1} className="outline-none mx-auto w-full max-w-6xl flex-1 p-4 md:p-8">
@@ -119,5 +123,7 @@ export function AppShell() {
 
 export function RequireAuth() {
   const { pathname, search } = useLocation()
-  return auth.token() ? <AppShell /> : <Navigate to="/login" state={{ from: pathname + search }} replace />
+  const session = useSession()
+  if (session === 'checking') return <Loading />
+  return session === 'in' ? <AppShell /> : <Navigate to="/login" state={{ from: pathname + search }} replace />
 }
