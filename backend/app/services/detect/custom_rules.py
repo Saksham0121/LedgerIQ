@@ -29,11 +29,24 @@ def save(db: Session, dataset: Dataset, meta: dict, sql: str, user_id: int | Non
     taken |= {n.lower() for n in db.scalars(select(Rule.name))}
     if name.lower() in taken:
         raise ValueError(f"A rule named {name} already exists")
+    # `charges` is a view of gl_lines, and `requires` speaks of the tables a dataset has
+    requires = [re.sub(r"^charges\.", "gl_lines.", r.strip().lower()) for r in meta["requires"]]
+    meta = meta | {"requires": list(dict.fromkeys(requires))}
     with rules_engine.connect(Path(dataset.parquet_path)) as con:
-        sql_guard.check(sql, sql_guard.schema(con))
+        tables = sql_guard.schema(con)
+        unknown = [
+            r for r in requires if r.partition(".")[2] not in tables.get(r.split(".")[0], ())
+        ]
+        if unknown:
+            raise ValueError(f"requires lists unknown columns: {', '.join(unknown)}")
+        sql_guard.check(sql, tables)
         result = sql_guard.run(con, sql_guard.inline_policy(sql))
-    if "txn_id" not in result["columns"]:
-        raise ValueError("The query must return a txn_id column")
+        if "txn_id" not in result["columns"]:
+            raise ValueError("The query must return a txn_id column")
+        # exactly what every analysis will run, exposure formula included
+        query = rules_engine.hits_query(sql.strip().rstrip(";"), meta["exposure_expr"])
+        sql_guard.check(query, tables)
+        sql_guard.run(con, sql_guard.inline_policy(query))
 
     folder = rules_engine.custom_dir()
     folder.mkdir(parents=True, exist_ok=True)
@@ -53,5 +66,9 @@ def save(db: Session, dataset: Dataset, meta: dict, sql: str, user_id: int | Non
         created_by=user_id,
     )
     db.add(row)
-    db.commit()
+    try:
+        db.commit()
+    except Exception:
+        path.unlink()  # a file without its row would block the name for good
+        raise
     return row

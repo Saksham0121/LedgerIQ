@@ -19,6 +19,7 @@ minus lines that only cancel an earlier entry, such as the AP side of a reversal
 import json
 import logging
 import re
+import threading
 import time
 from dataclasses import dataclass
 from decimal import Decimal
@@ -27,6 +28,7 @@ from pathlib import Path
 import duckdb
 import yaml
 from sqlalchemy import select
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
@@ -37,6 +39,7 @@ from app.services.detect import findings
 log = logging.getLogger(__name__)
 RULES_DIR = Path(__file__).resolve().parents[3] / "rules"
 SANDBOX_MEMORY = "2GB"
+RULE_SECONDS = 120  # the slowest shipped rule takes seconds on 660k lines
 HOLIDAYS_FILE = Path(__file__).resolve().parents[3] / "config" / "holidays.yaml"
 DETECTOR = "rule"
 TABLES = ("gl_lines", "expenses", "vendors", "employees", "coa")
@@ -135,13 +138,18 @@ def all_rules() -> list[RuleFile]:
 
 def sync(db: Session, rules: list[RuleFile]) -> None:
     """Mirror the rule files into the rules table; `enabled` stays whatever an admin set."""
-    existing = {r.name: r for r in db.scalars(select(Rule).where(Rule.is_custom.is_(False)))}
-    for rule in rules:
-        row = existing.get(rule.name) or Rule(name=rule.name, is_custom=False)
-        row.file_path = str(rule.path.relative_to(rule.path.parents[1]))
-        row.severity = rule.severity
-        row.requires = list(rule.requires)
-        db.add(row)
+    rows = [
+        {
+            "name": rule.name,
+            "file_path": str(rule.path.relative_to(rule.path.parents[1])),
+            "severity": rule.severity,
+            "requires": list(rule.requires),
+        }
+        for rule in rules
+    ]
+    upsert = insert(Rule).values(rows)  # one statement: two requests may do this at the same time
+    changes = {c: upsert.excluded[c] for c in ("file_path", "severity", "requires")}
+    db.execute(upsert.on_conflict_do_update(index_elements=["name"], set_=changes))
     db.commit()
 
 
@@ -204,15 +212,25 @@ def _json_safe(value):
     return json.loads(json.dumps(value, default=str))
 
 
+def hits_query(sql: str, exposure_expr: str) -> str:
+    # the text comes from our own rule files; custom rules are checked whole before saving
+    return f"SELECT *, ({exposure_expr}) AS exposure FROM ({sql}) AS hits"  # noqa: S608
+
+
 def execute(con: duckdb.DuckDBPyConnection, rule: RuleFile, policy: Policy) -> list[dict]:
-    # the query text comes from our own rule files (custom rules are validated before saving)
-    query = f"SELECT *, ({rule.exposure_expr}) AS exposure FROM ({rule.sql}) AS hits"  # noqa: S608
-    result = con.execute(query, _params(query, policy))
-    columns = [c[0] for c in result.description]
+    query = hits_query(rule.sql, rule.exposure_expr)
+    timer = threading.Timer(RULE_SECONDS, con.interrupt)
+    timer.start()
+    try:
+        result = con.execute(query, _params(query, policy))
+        columns = [c[0] for c in result.description]
+        rows = result.fetchall()
+    finally:
+        timer.cancel()
     if "txn_id" not in columns:
         raise RuleFileError(f"{rule.path.name}: query must return txn_id")
     hits = []
-    for values in result.fetchall():
+    for values in rows:
         row = dict(zip(columns, values, strict=True))
         exposure = row.pop("exposure")
         hits.append(

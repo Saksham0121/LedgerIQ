@@ -175,3 +175,14 @@ def test_run_syncs_rules_and_replaces_findings(db, data):
     rules_engine.run(db, dataset)
     left = db.scalars(select(FindingRaw.txn_id)).all()
     assert left == ["ML"]  # old rule findings replaced, other detectors untouched
+
+
+def test_a_rule_that_never_ends_is_stopped(tmp_path, data, monkeypatch):
+    monkeypatch.setattr(rules_engine, "RULE_SECONDS", 0.2)
+    endless = (
+        "SELECT count(*)::VARCHAR AS txn_id, 1 AS amount FROM range(100000) a, range(100000) b "
+        "WHERE (a.range * b.range) % 7 = 3"
+    )
+    rule = rules_engine.parse(write_rule(tmp_path, "t1.sql", HEADER + endless))
+    _, summary = rules_engine.evaluate(data, [rule], get_policy())
+    assert "INTERRUPT" in summary["T1"]["error"]

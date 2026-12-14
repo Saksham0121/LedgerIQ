@@ -94,3 +94,24 @@ def test_eval_returns_the_latest_metrics(client, auth_header, analysed, db):
     db.add(empty)
     db.commit()
     assert client.get(f"/api/eval/{empty.id}", headers=headers).status_code == 404
+
+
+def test_values_postgres_cannot_store_are_refused_not_a_crash(client, auth_header, analysed):
+    headers = auth_header()
+    base = f"/api/cases?dataset_id={analysed.id}"
+    for url in (f"{base}&entity=a%00b", f"{base}&offset={2**70}"):
+        assert client.get(url, headers=headers).status_code == 422, url
+    login = client.post("/api/auth/login", json={"email": "a\x00@b.c", "password": "x"})
+    assert login.status_code == 422
+
+
+def test_listing_rules_twice_keeps_an_admins_switch(client, auth_header, db):
+    headers = auth_header()
+    first = client.get("/api/rules", headers=headers).json()
+    off = client.patch(f"/api/rules/{first[0]['id']}", headers=headers, json={"enabled": False})
+    assert off.status_code == 200
+    again = client.get("/api/rules", headers=headers).json()
+    assert (
+        len(again) == len(first)
+        and not next(r for r in again if r["id"] == first[0]["id"])["enabled"]
+    )
