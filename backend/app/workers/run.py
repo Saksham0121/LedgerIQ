@@ -1,4 +1,6 @@
-"""RQ worker entrypoint: `python -m app.workers.run`."""
+"""RQ worker entrypoint: `python -m app.workers.run [queue ...]`."""
+
+import sys
 
 from redis import Redis
 from rq import Worker
@@ -11,7 +13,7 @@ QUEUES = ["default"]
 def main() -> None:
     # No socket_timeout: the worker blocks on Redis while it waits for jobs.
     conn = Redis.from_url(get_settings().redis_url, health_check_interval=30)
-    Worker(QUEUES, connection=conn).work()
+    Worker(sys.argv[1:] or QUEUES, connection=conn).work()
 
 
 if __name__ == "__main__":

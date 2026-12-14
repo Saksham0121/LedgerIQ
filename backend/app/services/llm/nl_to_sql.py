@@ -24,6 +24,7 @@ from app.services.llm.pii import TOKEN, Masker
 
 TEMPLATE_VERSION = "ask-v1"
 SAMPLES = 3
+PRIVATE = {"address", "bank_account_hash", "tax_id"}  # the model gets no samples of these
 EXAMPLE_RULES = ("R1", "R4", "R6")
 ID_LIKE = {"created_by", "approved_by", "approver_id", "entity"}  # compared with IDs, not names
 
@@ -63,7 +64,8 @@ def _plain(value):
 
 
 def schema_context(con, tables: dict[str, set[str]], masker: Masker) -> dict:
-    """Per table: columns with their type and up to 3 sample values (names masked)."""
+    """Per table: columns with their type and up to 3 sample values (names masked, and none at all
+    for private columns)."""
     context = {}
     types = dict(
         ((t, c), d)
@@ -75,10 +77,12 @@ def schema_context(con, tables: dict[str, set[str]], masker: Masker) -> dict:
     for table in sorted(tables):
         columns = []
         for column in sorted(tables[table]):
-            values = con.execute(
-                f'SELECT DISTINCT "{column}" FROM "{table}" '  # noqa: S608 - names from the schema
-                f'WHERE "{column}" IS NOT NULL LIMIT {SAMPLES}'
-            ).fetchall()
+            values = []
+            if column not in PRIVATE:
+                values = con.execute(
+                    f'SELECT DISTINCT "{column}" FROM "{table}" '  # noqa: S608 - schema names
+                    f'WHERE "{column}" IS NOT NULL LIMIT {SAMPLES}'
+                ).fetchall()
             columns.append(
                 {
                     "name": column,
@@ -145,7 +149,7 @@ def answer(db: Session, dataset: Dataset, question: str) -> dict:
             return {"question": question, "sql": last.sql, "error": error, "attempts": tries}
 
     if not hit:
-        cache.put(db, key, draft.model_dump(), model)
+        cache.put(db, key, draft.model_dump(), client.model_name(model))
         db.commit()
     meta = draft.model_dump(exclude={"sql"})
     return {

@@ -2,12 +2,11 @@
 
 Each case is turned into a small fact sheet (what the detectors found, key fields of its
 transactions, policy values), masked, and looked up in the LLM cache. The cases not cached yet
-are sent in batches of similar cases (same pattern), one call per batch.
+are sent a batch at a time, similar cases together and the riskiest pattern first.
 """
 
 import logging
 from datetime import UTC, datetime
-from itertools import groupby
 from pathlib import Path
 from typing import Literal
 
@@ -16,10 +15,9 @@ from redis.exceptions import RedisError
 from sqlalchemy import delete, insert, select
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
 from app.core.db import get_engine
 from app.core.policy import get_policy
-from app.core.redis import get_queue
+from app.core.redis import LLM_QUEUE, get_queue
 from app.models import Case, CaseExplanation, Dataset, Finding, FindingRaw, Job
 from app.services import consolidate
 from app.services.detect import rules_engine
@@ -30,9 +28,9 @@ from app.services.llm.pii import Masker
 log = logging.getLogger(__name__)
 TASK = "app.workers.tasks.explain_cases"
 TIMEOUT = 900
-TEMPLATE_VERSION = "explain-v1"  # bump when the prompt or fact sheet changes
+TEMPLATE_VERSION = "explain-v2"  # bump when the prompt or fact sheet changes
 TOP_N = 50
-BATCH = 5
+BATCH = 8  # the top 50 take 7 calls: the free Gemini tier allows 20 a day
 TXNS_PER_CASE = 5
 NO_KEY = "Skipped: set ANTHROPIC_API_KEY or GEMINI_API_KEY to get plain-English explanations"
 
@@ -44,6 +42,8 @@ Rules:
   any word that accuses someone: the auditor decides that.
 - Tokens such as EMP_3F09A1 or VEN_77C2D0 stand for real employees and vendors. Copy them
   exactly; never guess who they are.
+- title: under 12 words, in sentence case, naming what is unusual. Leave out "potential anomaly".
+- Write amounts as money, like $1,234.50.
 - why_flagged: the concrete facts that triggered the detectors, with numbers.
 - possible_innocent_reasons: realistic ordinary explanations (at least one).
 - suggested_next_step: one concrete check the auditor can do, such as which document to pull.
@@ -175,46 +175,62 @@ def explain(db: Session, dataset: Dataset, top_n: int = TOP_N) -> dict:
     sheets = {cid: masker.mask(sheet) for cid, sheet in fact_sheets(db, dataset, cases).items()}
     keys = {cid: cache.key(TEMPLATE_VERSION, sheet) for cid, sheet in sheets.items()}
 
-    answers: dict[int, dict] = {}
-    for cid, cache_key in keys.items():
-        if (hit := cache.get(db, cache_key)) is not None:
-            answers[cid] = hit
+    answers = {cid: hit for cid, k in keys.items() if (hit := cache.get(db, k)) is not None}
     cached = len(answers)
+    _store(db, masker, answers)
 
     todo = [c for c in cases if c.id not in answers]
-    calls = 0
-    model = get_settings().llm_model
-    for _, group in groupby(sorted(todo, key=lambda c: c.pattern), key=lambda c: c.pattern):
-        group = list(group)
-        for start in range(0, len(group), BATCH):
-            batch = group[start : start + BATCH]
-            refs = {f"C{i + 1}": case.id for i, case in enumerate(batch)}
+    patterns = list(dict.fromkeys(c.pattern for c in todo))  # riskiest first
+    ids = [c.id for c in sorted(todo, key=lambda c: patterns.index(c.pattern))]
+    batches = [ids[i : i + BATCH] for i in range(0, len(ids), BATCH)]
+    calls, problem = 0, None
+    while batches:
+        failed = []
+        for batch in batches:
+            refs = {f"C{i + 1}": cid for i, cid in enumerate(batch)}
             facts = {"cases": [{"case_ref": ref} | sheets[cid] for ref, cid in refs.items()]}
+            calls += 1
             try:
-                result = client.ask(SYSTEM, facts, Explanations)
+                result = client.ask(SYSTEM, facts, Explanations, max_tokens=16_000)
             except client.LLMError as error:
-                log.warning("explanations for %s cases skipped: %s", len(batch), error)
+                log.warning("explanations for %s cases failed: %s", len(batch), error)
+                problem = str(error)
+                if isinstance(error, client.QuotaError):
+                    failed = batches  # ends the loop below too
+                    break
+                failed.append(batch)
                 continue
-            finally:
-                calls += 1
-            for item in result.explanations:
-                cid = refs.get(item.case_ref)
-                if cid is None or cid in answers:
-                    continue  # a ref we didn't send, or a duplicate
-                answers[cid] = item.model_dump(exclude={"case_ref"})
-                cache.put(db, keys[cid], answers[cid], model)
+            new = {
+                refs[item.case_ref]: item.model_dump(exclude={"case_ref"})
+                for item in result.explanations
+                if item.case_ref in refs
+            }
+            for cid, answer in new.items():
+                cache.put(db, keys[cid], answer, client.model_name())
+            # stored batch by batch: a time-out later must not lose answers already paid for
+            _store(db, masker, new)
+            answers |= new
+        # an overloaded API fails some batches: try those again, unless nothing got through
+        batches = failed if len(failed) < len(batches) else []
+    result = {"cases": len(cases), "cached": cached, "calls": calls, "explained": len(answers)}
+    return result | {"problem": problem} if len(answers) < len(cases) and problem else result
 
-    db.execute(delete(CaseExplanation).where(CaseExplanation.case_id.in_(list(answers))))
+
+def _store(db: Session, masker: Masker, answers: dict[int, dict]) -> None:
     if answers:
+        db.execute(delete(CaseExplanation).where(CaseExplanation.case_id.in_(list(answers))))
         db.execute(
             insert(CaseExplanation),
             [
-                {"case_id": cid, "explanation": masker.unmask(answer), "model": model}
+                {
+                    "case_id": cid,
+                    "explanation": masker.unmask(answer),
+                    "model": client.model_name(),
+                }
                 for cid, answer in answers.items()
             ],
         )
     db.commit()
-    return {"cases": len(cases), "cached": cached, "calls": calls, "explained": len(answers)}
 
 
 def start(db: Session, dataset: Dataset) -> Job:
@@ -223,7 +239,7 @@ def start(db: Session, dataset: Dataset) -> Job:
     db.add(job)
     db.commit()
     try:
-        get_queue().enqueue(TASK, job.id, job_timeout=TIMEOUT)
+        get_queue(LLM_QUEUE).enqueue(TASK, job.id, job_timeout=TIMEOUT)
     except RedisError:
         fail(db, job, "The job queue is unavailable")
         raise
@@ -244,6 +260,7 @@ def run(job_id: int, top_n: int = TOP_N) -> None:
             job.note = result.get("skipped") or (
                 f"{result['explained']} of {result['cases']} cases explained "
                 f"({result['cached']} from cache, {result['calls']} API calls)"
+                + (f". {result['problem']}" if "problem" in result else "")
             )
             job.status, job.progress, job.finished_at = "finished", 100, datetime.now(UTC)
             db.commit()

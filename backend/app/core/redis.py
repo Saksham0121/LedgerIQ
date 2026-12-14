@@ -5,6 +5,8 @@ from rq import Queue
 
 from app.core.config import get_settings
 
+LLM_QUEUE = "llm"  # slow API calls: a second worker, so they never hold up other jobs
+
 
 @lru_cache
 def get_redis() -> Redis:

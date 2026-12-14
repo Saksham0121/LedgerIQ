@@ -11,7 +11,6 @@ import yaml
 from pydantic import BaseModel, ConfigDict, create_model
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
 from app.models import Dataset
 from app.services import enrich
 from app.services.llm import cache, client
@@ -69,14 +68,14 @@ def classify_unknown(db: Session, dataset: Dataset) -> dict:
         else:
             todo.append(name)
     by_sent = {masked[name]: name for name in todo}
-    model = get_settings().llm_model
+    model = client.model_name()
     for start in range(0, len(todo), BATCH):
         batch = [masked[name] for name in todo[start : start + BATCH]]
         try:
             result = client.ask(SYSTEM, {"merchants": batch}, answer_model())
         except client.LLMError as error:
             log.warning("merchant categories for %s names skipped: %s", len(batch), error)
-            continue
+            break  # don't hold up the analysis; the next run asks again
         for item in result.merchants:
             if (name := by_sent.get(item.merchant)) is not None:
                 found[name] = item.category

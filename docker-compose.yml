@@ -25,6 +25,8 @@ x-app-env: &app-env
   ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
   GEMINI_API_KEY: ${GEMINI_API_KEY:-}
   GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash}
+  LLM_MODEL: ${LLM_MODEL:-claude-haiku-5-5}
+  LLM_SQL_MODEL: ${LLM_SQL_MODEL:-claude-sonnet-5-5}
 
 services:
   postgres:
@@ -96,7 +98,7 @@ services:
     networks: [internal, edge]
     logging: *logging
 
-  worker:
+  worker: &worker
     image: ledgeriq-api:latest
     command: ["python", "-m", "app.workers.run"]
     restart: unless-stopped
@@ -111,8 +113,13 @@ services:
         condition: service_healthy
     stop_grace_period: 60s           # let a running job finish on shutdown
     <<: *hardened
-    networks: [internal, edge]       # edge: outbound access for LLM calls later
+    networks: [internal, edge]       # edge: outbound access for LLM calls
     logging: *logging
+
+  # Writes the case explanations. Its own worker, so slow LLM calls never hold up an upload.
+  worker-llm:
+    <<: *worker
+    command: ["python", "-m", "app.workers.run", "llm"]
 
   # `make test`: lint and tests against a separate *_test database
   test:

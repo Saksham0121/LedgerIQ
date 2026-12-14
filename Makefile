@@ -23,7 +23,7 @@ ps: ## Show service status
 	$(COMPOSE) ps
 
 dev: .env ## Backend with hot reload on :8000; then run `npm run dev` in frontend/
-	$(DEV) up -d --build --wait postgres redis api worker
+	$(DEV) up -d --build --wait postgres redis api worker worker-llm
 
 dev-down: ## Stop the dev stack
 	$(DEV) down

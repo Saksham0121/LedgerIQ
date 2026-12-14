@@ -85,7 +85,7 @@ def queue(monkeypatch):
     fake = FakeQueue()
     monkeypatch.setattr(ingest_job, "get_queue", lambda: fake)
     monkeypatch.setattr(analyze, "get_queue", lambda: fake)
-    monkeypatch.setattr(explain, "get_queue", lambda: fake)
+    monkeypatch.setattr(explain, "get_queue", lambda name: fake)
     return fake
 
 

@@ -137,6 +137,16 @@ def test_a_saved_query_becomes_a_custom_rule_that_runs(
         (custom(analysed.id, name="Drop", sql="DROP TABLE expenses"), "read-only"),
         (custom(analysed.id, name="NoId", sql="SELECT amount FROM expenses"), "txn_id"),
         (custom(analysed.id, name="bad name!"), "Name"),
+        (custom(analysed.id, name="BadExpr", exposure_expr="nope"), "Unknown column nope"),
+        (
+            custom(
+                analysed.id,
+                name="Reader",
+                exposure_expr="(SELECT count(*) FROM read_csv('/etc/passwd'))",
+            ),
+            "not allowed",
+        ),
+        (custom(analysed.id, name="BadReq", requires=["expenses.nope"]), "expenses.nope"),
     ):
         resp = client.post("/api/rules/custom", headers=headers, json=bad)
         assert resp.status_code == 422 and why in resp.json()["detail"], resp.text
@@ -146,3 +156,20 @@ def test_viewers_cannot_save_rules(client, auth_header, analysed):
     body = custom(analysed.id)
     resp = client.post("/api/rules/custom", headers=auth_header("viewer"), json=body)
     assert resp.status_code == 403
+
+
+def test_requires_may_name_the_charges_view(client, auth_header, analysed, data_dir):
+    sql = "SELECT txn_id, amount FROM charges WHERE amount > $approval_limit"
+    body = custom(analysed.id, name="Big", sql=sql, requires=["charges.amount", "gl_lines.amount"])
+    resp = client.post("/api/rules/custom", headers=auth_header(), json=body)
+    assert resp.status_code == 201, resp.text
+    assert resp.json()["requires"] == ["gl_lines.amount"]
+
+
+def test_the_model_never_sees_addresses_bank_or_tax_data(db, analysed, api_key, llm):
+    llm["drafts"].append(lambda facts: RECORDED)
+    nl_to_sql.answer(db, analysed, "two hotels")
+    for file in ("employees", "vendors"):
+        frame = pl.read_parquet(f"{analysed.parquet_path}/{file}.parquet")
+        for column in nl_to_sql.PRIVATE & set(frame.columns):
+            assert not [v for v in frame[column].drop_nulls() if v in llm["sent"][0]], column

@@ -10,7 +10,7 @@ from pydantic import SecretStr, ValidationError
 from sqlalchemy import select
 
 from app.core.config import get_settings
-from app.models import CaseExplanation, Dataset, Job
+from app.models import Case, CaseExplanation, Dataset, Job
 from app.services.llm import client, explain, merchants
 from app.services.llm.pii import Masker, token
 
@@ -144,6 +144,7 @@ def test_gemini_answers_are_validated_and_failures_become_errors(monkeypatch):
     schema = sent["config"].response_json_schema
     assert schema == explain.Explanations.model_json_schema()
     assert sent["config"].system_instruction == "system" and sent["contents"] == '{"a": 1}'
+    assert sent["config"].thinking_config.thinking_level == "LOW"
 
     for finish, text, error, message in (
         ("SAFETY", None, None, "declined"),
@@ -151,6 +152,12 @@ def test_gemini_answers_are_validated_and_failures_become_errors(monkeypatch):
         ("MAX_TOKENS", '{"explan', None, "cut off"),
         ("STOP", '{"not": "validated"}', None, "expected format"),
         (None, None, genai_errors.APIError(429, {}), "rate limited"),
+        (
+            None,
+            None,
+            genai_errors.APIError(429, {"error": {"details": "GenerateRequestsPerDay"}}),
+            "daily quota",
+        ),
         (None, None, genai_errors.APIError(403, {}), "key was rejected"),
     ):
         monkeypatch.setattr(
@@ -191,6 +198,50 @@ def test_explanations_are_cached_and_never_carry_real_names(db, analysed, api_ke
     again = explain.explain(db, analysed, top_n=12)
     assert again == {"cases": 12, "cached": 12, "calls": 0, "explained": 12}
     assert calls == []
+
+
+def test_a_failed_batch_is_tried_again_and_keeps_the_answers_so_far(
+    db, analysed, calls, monkeypatch
+):
+    monkeypatch.setattr(get_settings(), "gemini_api_key", SecretStr("g"))
+    answer, seen = client.ask, []
+
+    def overloaded_once(*args, **kwargs):
+        seen.append(1)
+        if len(seen) == 1:
+            raise client.LLMError("The Gemini API returned 503")
+        return answer(*args, **kwargs)
+
+    monkeypatch.setattr(client, "ask", overloaded_once)
+    assert explain.explain(db, analysed, top_n=12)["explained"] == 12
+    stored = db.scalars(select(CaseExplanation)).all()
+    assert {e.model for e in stored} == {get_settings().gemini_model}  # who really wrote them
+
+    def down(*args, **kwargs):
+        seen.append(1)
+        raise client.LLMError("down")
+
+    monkeypatch.setattr(client, "ask", down)
+    seen.clear()
+    result = explain.explain(db, analysed, top_n=40)
+    assert result["explained"] == 12 and len(seen) == result["calls"]  # no pointless second round
+    assert result["problem"] == "down"
+
+
+def test_a_used_up_daily_quota_stops_the_job_at_once(db, analysed, api_key, monkeypatch):
+    seen = []
+
+    def no_quota(system, facts, *args, **kwargs):
+        seen.append(facts)
+        raise client.QuotaError("The daily quota is used up")
+
+    monkeypatch.setattr(client, "ask", no_quota)
+    result = explain.explain(db, analysed, top_n=40)
+    assert result["calls"] == 1 and result["problem"] == "The daily quota is used up"
+    riskiest = db.scalar(select(Case).order_by(Case.risk_score.desc(), Case.id))
+    assert (
+        seen[0]["cases"][0]["pattern"] == riskiest.pattern
+    )  # the riskiest cases get the calls there are
 
 
 def test_without_a_key_the_job_finishes_with_a_note(db, analysed, monkeypatch):

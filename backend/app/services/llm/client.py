@@ -22,6 +22,10 @@ class LLMError(RuntimeError):
     """The call failed or its answer can't be used. Messages are safe to show."""
 
 
+class QuotaError(LLMError):
+    """No more answers today: stop asking."""
+
+
 def _has(key) -> bool:
     return bool(key and key.get_secret_value())
 
@@ -33,6 +37,12 @@ def provider() -> str | None:
     if _has(settings.gemini_api_key):
         return "gemini"
     return None
+
+
+def model_name(model: str | None = None) -> str:
+    """The model that answers a call made with `model` (Gemini always uses GEMINI_MODEL)."""
+    settings = get_settings()
+    return settings.gemini_model if provider() == "gemini" else model or settings.llm_model
 
 
 def available() -> bool:
@@ -70,12 +80,12 @@ def ask[T: BaseModel](
     effort: str = "low",  # narration from given facts needs little thought
 ) -> T:
     """Send `facts` as JSON and get back an `output` instance (structured output, validated).
-    `model` and `effort` apply to Claude; Gemini always uses GEMINI_MODEL."""
-    if provider() == "gemini":
-        return _ask_gemini(system, facts, output, max_tokens)
+    `model` applies to Claude only; Gemini always uses GEMINI_MODEL."""
     if provider() is None:
         raise LLMError("No ANTHROPIC_API_KEY or GEMINI_API_KEY is set")
-    model = model or get_settings().llm_model
+    model = model_name(model)
+    if provider() == "gemini":
+        return _ask_gemini(system, facts, output, max_tokens, model, effort)
     try:
         response = _client().messages.parse(
             model=model,
@@ -110,8 +120,9 @@ def ask[T: BaseModel](
     return response.parsed_output
 
 
-def _ask_gemini[T: BaseModel](system: str, facts: dict, output: type[T], max_tokens: int) -> T:
-    model = get_settings().gemini_model
+def _ask_gemini[T: BaseModel](
+    system: str, facts: dict, output: type[T], max_tokens: int, model: str, effort: str
+) -> T:
     try:
         response = _gemini().models.generate_content(
             model=model,
@@ -122,11 +133,16 @@ def _ask_gemini[T: BaseModel](system: str, facts: dict, output: type[T], max_tok
                 response_mime_type="application/json",
                 # response_schema rejects additionalProperties, which our strict models send
                 response_json_schema=output.model_json_schema(),
+                thinking_config=genai_types.ThinkingConfig(thinking_level=effort.upper()),
             ),
         )
     except genai_errors.APIError as error:
         if error.code in (401, 403) or (error.code == 400 and "API key" in str(error)):
             raise LLMError("The Gemini API key was rejected") from error
+        if error.code == 429 and "PerDay" in str(error):  # 20 requests on the free tier
+            raise QuotaError(
+                "The Gemini API's daily quota is used up, try again tomorrow"
+            ) from error
         if error.code == 429:
             raise LLMError("Still rate limited by the Gemini API after retries") from error
         raise LLMError(f"The Gemini API returned {error.code}") from error

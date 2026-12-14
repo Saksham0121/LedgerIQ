@@ -5,7 +5,6 @@ from pathlib import Path
 from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
-from app.core.config import get_settings
 from app.models import Dataset
 from app.services.detect import rules_engine, sql_guard
 from app.services.llm import cache, client
@@ -61,6 +60,6 @@ def suggest(db: Session, dataset: Dataset) -> list[dict]:
         except client.LLMError:
             return DEFAULTS
         hit = result.model_dump()
-        cache.put(db, key, hit, get_settings().llm_model)
+        cache.put(db, key, hit, client.model_name())
         db.commit()
     return hit["hypotheses"][:COUNT]
