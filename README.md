@@ -14,7 +14,8 @@ FastAPI · PostgreSQL · Redis + RQ · React + TypeScript (Vite, Tailwind, shadc
 |---|---|
 | `web` | Nginx serving the built React app and proxying `/api` to the API |
 | `api` | FastAPI (uvicorn, 2 workers) |
-| `worker` | RQ worker for background jobs (same image as `api`) |
+| `worker` | RQ worker for uploads and analyses (same image as `api`) |
+| `worker-llm` | The same worker for AI explanations, so slow LLM calls never hold up an upload |
 | `postgres` | App database, internal network only |
 | `redis` | Job queue, internal network only |
 
@@ -25,13 +26,22 @@ Requires Docker (with Compose).
 ```bash
 cp .env.example .env   # then replace the CHANGE_ME values
 make up                # builds and starts everything, waits until healthy
-make migrate           # creates the database tables
+make migrate           # creates the database tables (run it again after every update)
 make seed              # creates the admin from ADMIN_EMAIL / ADMIN_PASSWORD
 ```
 
-Open http://localhost for the status page. API docs are at http://localhost/api/docs.
+Open http://localhost and sign in with `ADMIN_EMAIL` and `ADMIN_PASSWORD`. On the Datasets page, **Load demo data** and then **Run analysis** shows everything in about a minute. API docs are at http://localhost/api/docs.
 
-Log in and check that the worker is processing jobs (admin only):
+| Page | What it is for |
+|---|---|
+| Overview | Money at risk, the top 5 cases, and where the risk is by department, problem type and month |
+| Findings | Every case, with filters and sorting that live in the link, so a view can be shared |
+| Case | What happened (AI), what each check found, the ML reasons, and both sides of a matched pair |
+| Datasets | Upload files, check the column mapping, see data quality, run the analysis |
+
+Ask, Rules and Evaluation have an API but no page yet.
+
+To use the API directly, log in and check that the worker is processing jobs (admin only):
 
 ```bash
 TOKEN=$(curl -s http://localhost/api/auth/login -H 'Content-Type: application/json' \
@@ -49,7 +59,7 @@ A made-up company: 50 employees, 200 vendors and 12 months of ledger lines and e
 
 ## Upload data
 
-CSV or XLSX, up to 200 MB. Each file has a `kind`: `gl_lines` (default), `expenses`, `vendors`, `employees` or `coa`. With `$TOKEN` from the login above:
+CSV or XLSX, up to 200 MB. In the app: Datasets → Upload, and **Add file** to give a ledger its vendor, employee or account list (some rules need them). Each file has a `kind`: `gl_lines` (default), `expenses`, `vendors`, `employees` or `coa`. With `$TOKEN` from the login above:
 
 ```bash
 curl -s http://localhost/api/datasets/upload -H "Authorization: Bearer $TOKEN" -F kind=gl_lines -F file=@data/synthetic/samples/messy_gl.csv
@@ -63,6 +73,8 @@ curl -s http://localhost/api/datasets/upload -H "Authorization: Bearer $TOKEN" -
 | `GET /api/jobs/{id}` | Job status, progress and error |
 | `GET /api/datasets/{id}/quality` | Data-quality report |
 | `POST /api/datasets/demo` | Load the synthetic company without uploading |
+
+If claims reuse ledger IDs (both files numbered 1, 2, 3...), claim IDs get an `EXP:` prefix. Loading a dataset again removes the results of its earlier analysis.
 
 Slash dates are read as month/day unless a column shows otherwise, and foreign currencies are converted with the static rates in `backend/config/fx_rates.yaml`.
 
@@ -132,20 +144,22 @@ The job runs rules → statistics → ML → consolidation → evaluation, with 
 
 On 667k VynFi journal lines the whole analysis takes 14 s and peaks at 1.9 GB; see [docs/benchmarks.md](docs/benchmarks.md) for the timings and an honest look at where the weighted ranking loses.
 
-## Explanations (Claude)
+## Explanations (Claude or Gemini)
 
-After each analysis, the top 50 cases get a plain-English explanation: title, what happened, why it was flagged, possible innocent reasons, a suggested next step and a confidence level. They are stored in `case_explanations`. Set `ANTHROPIC_API_KEY` in `.env` to turn this on; without it the step is skipped and the job says so. The model is `LLM_MODEL` (default `claude-haiku-5-5`).
+After each analysis, the top 50 cases get a plain-English explanation: title, what happened, why it was flagged, possible innocent reasons, a suggested next step and a confidence level. They are stored in `case_explanations`. Set `ANTHROPIC_API_KEY` or `GEMINI_API_KEY` in `.env` to turn this on (Claude is used when both are set); without a key the step is skipped and the job says so. The model is `LLM_MODEL` (default `claude-haiku-5-5`) or `GEMINI_MODEL`.
 
-- **Facts only.** Claude sees a fact sheet per case (detector results, key fields of up to 5 transactions, SHAP reasons, policy values), never the dataset. It is told to say "potential anomaly", never to accuse.
+The free Gemini tier allows about 20 requests a day. A full set of 50 explanations takes 7; when the quota runs out, the rest is left for the next analysis.
+
+- **Facts only.** The model sees a fact sheet per case (detector results, key fields of up to 5 transactions, SHAP reasons, policy values), never the dataset. It is told to say "potential anomaly", never to accuse.
 - **No names leave.** Employee and vendor names and IDs become stable tokens (`EMP_3F09A1`, `VEN_77C2D0`) before sending, and are swapped back for display.
-- **Paid once.** Answers are cached in Postgres by a hash of the prompt version and the facts, so re-running an analysis costs nothing for cases that didn't change. Similar cases share one call.
-- **Unknown merchants** (not in `merchants.yaml`) are categorized by Claude in one batched, cached call before the rules run.
+- **Paid once.** Answers are cached in Postgres by a hash of the prompt version and the facts, so re-running an analysis costs nothing for cases that didn't change. Eight similar cases share one call.
+- **Unknown merchants** (not in `merchants.yaml`) are categorized by the model in one batched, cached call before the rules run.
 
 ## Ask the ledger
 
 `POST /api/ask` turns a question ("employees with two hotels on the same night") into one DuckDB
 query, runs it and returns the SQL with the rows. The model (`LLM_SQL_MODEL`, Claude Sonnet 5.5 by
-default) sees table schemas, three masked sample values per column, the policy and a few shipped
+default, or `GEMINI_MODEL`) sees table schemas, three masked sample values per column (none for addresses, bank accounts and tax IDs), the policy and a few shipped
 rules, never the data. Every query is checked with sqlglot (one SELECT, known tables and columns,
 no file, URL or settings functions) and runs in a DuckDB connection that can read only that
 dataset's files, with a 10 second time-out and a 1,000 row cap. A rejected draft goes back to the
