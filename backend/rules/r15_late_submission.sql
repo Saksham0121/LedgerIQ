@@ -1,6 +1,6 @@
 -- name: R15
 -- title: Expense submitted late
--- description: A claim submitted more than late_submit_days after the expense date.
+-- description: A claim submitted long after the expense date, past the policy deadline.
 -- severity: low
 -- requires: [expenses.submit_date]
 -- exposure_expr: amount

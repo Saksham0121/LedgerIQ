@@ -1,6 +1,6 @@
 -- name: R6
 -- title: Just below the approval limit
--- description: An invoice priced just under the approval limit (within just_below_pct of it), a common way to dodge sign-off.
+-- description: An invoice priced just under the approval limit, a common way to dodge sign-off.
 -- severity: medium
 -- requires: [gl_lines.amount]
 -- exposure_expr: amount

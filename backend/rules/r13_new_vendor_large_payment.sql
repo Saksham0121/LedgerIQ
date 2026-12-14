@@ -1,6 +1,6 @@
 -- name: R13
 -- title: Large payment to a new vendor
--- description: A vendor set up less than new_vendor_days ago is paid more than 95% of all vendor payments.
+-- description: A vendor set up only recently got a payment larger than 95% of all vendor payments.
 -- severity: high
 -- requires: [gl_lines.vendor_id, gl_lines.vendor_age_days]
 -- exposure_expr: amount
