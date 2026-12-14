@@ -119,7 +119,7 @@ async def upload(request: Request, db: DbSession, user: Editor) -> DatasetOut:
             raise HTTPException(422, "Send the file in a form field called 'file'")
         if kind not in SCHEMAS:
             raise HTTPException(422, f"kind must be one of: {', '.join(SCHEMAS)}")
-        if raw_id and not str(raw_id).isdigit():
+        if raw_id and not str(raw_id).isdecimal():
             raise HTTPException(422, "dataset_id must be a number")
         try:
             return await run_in_threadpool(
@@ -151,10 +151,13 @@ def headers_by_kind(dataset_id: int) -> dict[str, tuple[str, list[str]]]:
 
 @router.get("/{dataset_id}/mapping-suggestion")
 def mapping_suggestion(dataset_id: int, db: DbSession, user: CurrentUser) -> dict:
-    get_dataset(db, dataset_id)
+    confirmed = get_dataset(db, dataset_id).mapping or {}
     files = {}
     for kind, (name, headers) in headers_by_kind(dataset_id).items():
         columns = mapping.suggest(headers, kind)
+        saved = confirmed.get(kind)
+        if saved and set(saved) <= set(headers):  # the same file: keep what the user chose
+            columns = [{"source": h, "target": saved.get(h), "confidence": 1.0} for h in headers]
         targets = {c["target"] for c in columns if c["target"]}
         files[kind] = {
             "file": name,

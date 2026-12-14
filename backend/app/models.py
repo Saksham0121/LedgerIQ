@@ -139,7 +139,7 @@ class FindingRaw(Base):
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     dataset_id: Mapped[int] = dataset_fk()
-    txn_id: Mapped[str] = mapped_column(String(64))
+    txn_id: Mapped[str]
     detector: Mapped[str] = mapped_column(String(16))
     detector_name: Mapped[str] = mapped_column(String(100))
     score: Mapped[float]
@@ -174,7 +174,7 @@ class Finding(Base):
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     dataset_id: Mapped[int] = dataset_fk()
-    txn_id: Mapped[str] = mapped_column(String(64))
+    txn_id: Mapped[str]
     case_id: Mapped[int | None] = mapped_column(
         ForeignKey("cases.id", ondelete="CASCADE"), index=True
     )

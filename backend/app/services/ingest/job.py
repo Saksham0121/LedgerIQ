@@ -5,13 +5,13 @@ from datetime import UTC, datetime, timedelta
 
 import polars as pl
 from redis.exceptions import RedisError
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
 from app.core.db import get_engine
 from app.core.redis import get_queue
 from app.data_gen.generate import generate
-from app.models import Dataset, DQReport, Job
+from app.models import Case, Dataset, DQReport, EvalResult, Finding, FindingRaw, Job
 from app.services import enrich
 from app.services.ingest import clean, load, quality, storage
 
@@ -67,6 +67,7 @@ def _from_uploads(db: Session, job: Job, dataset: Dataset) -> tuple[dict, dict]:
             load.read_table(path), kind, dataset.mapping[kind], path.name
         )
         progress(db, job, 5 + 80 * (number + 1) // len(files))
+    clean.separate_ids(frames, reports)
     return frames, reports
 
 
@@ -109,6 +110,11 @@ def run(job_id: int, demo: bool = False) -> None:
             dataset.row_counts = {kind: r["rows_written"] for kind, r in reports.items()}
             dataset.status = "ready"
             db.add(DQReport(dataset_id=dataset.id, report=quality.build_report(frames, reports)))
+            # results of an earlier analysis describe the old rows
+            for model in (FindingRaw, Finding, Case, EvalResult):
+                db.execute(delete(model).where(model.dataset_id == dataset.id))
+            if dropped := sum(r.get("rows_dropped", 0) for r in reports.values()):
+                job.note = f"{dropped:,} row(s) could not be loaded: see Data quality"
             job.status, job.progress, job.finished_at = "finished", 100, datetime.now(UTC)
             db.commit()
         except Exception as error:

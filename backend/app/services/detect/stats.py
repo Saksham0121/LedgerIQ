@@ -58,6 +58,7 @@ def transactions(folder: Path) -> pl.DataFrame:
         if "expenses" in views:
             mismatch = MISMATCH if "expenses.expected_categories" in columns else "false"
             parts.append(_frame(con.sql(EXPENSE_SQL.format(mismatch=mismatch))))
+    parts = [p for p in parts if p.height]  # an empty table has untyped columns
     if not parts:
         return pl.DataFrame()
     return with_peer_stats(pl.concat(parts, how="vertical_relaxed"))

@@ -143,3 +143,90 @@ def test_accounts_missing_from_the_chart_are_listed(client, auth_header, queue):
     assert client.get(url, headers=headers).status_code == 404  # not ingested yet
     queue.run_all()
     assert client.get(url, headers=headers).json()["unmapped_gl_accounts"] == {"gl_lines": ["9999"]}
+
+
+def test_same_ids_in_both_files_stay_apart(client, auth_header, queue, data_dir):
+    """Ledger and claims exports are often both numbered 1, 2, 3..."""
+    headers = auth_header()
+    gl = b"txn_id,posting_date,gl_account,amount,department\n1,2025-01-02,6100,5,Ops\n"
+    claims = (
+        b"claim_id,employee_id,expense_date,merchant_raw,amount,department\n"
+        b"1,E1,2025-01-02,Netflix,70,HR\n2,E1,2025-01-03,Netflix,70,HR\n"
+    )
+    files = {"gl_lines": ("g.csv", gl), "expenses": ("e.csv", claims)}
+    started = upload_and_confirm(client, headers, files).json()
+    queue.run_all()
+    url = f"/api/datasets/{started['dataset_id']}"
+    report = client.get(f"{url}/quality", headers=headers).json()
+    assert report["files"]["expenses"]["ids_also_in_ledger"] == 1
+
+    client.post(f"{url}/analyze", headers=headers)
+    queue.run_all()
+    cases = client.get(f"/api/cases?dataset_id={started['dataset_id']}", headers=headers).json()
+    netflix = [c for c in cases["items"] if c["pattern"] == "R8"]
+    assert {c["department"] for c in netflix} == {"HR"}
+    detail = client.get(f"/api/cases/{netflix[0]['id']}", headers=headers).json()
+    assert {f["transaction"]["table"] for f in detail["findings"]} == {"expenses"}
+    assert {f["txn_id"] for f in detail["findings"]} == {"EXP:1", "EXP:2"}
+
+
+@pytest.mark.parametrize(
+    "rows",
+    [
+        "".join(f"{'X' * 90}{i},2025-03-01,6100,50,{'D' * 130}\n" for i in range(3)),  # long values
+        "",  # header only
+        "1,2025-03-01,6100,-50,Ops\n",  # no money going out
+        '1,2025-03-01,6100,"1.234,56",Ops\n',  # every row dropped
+    ],
+)
+def test_odd_but_valid_files_can_be_analysed(client, auth_header, queue, data_dir, rows):
+    headers = auth_header()
+    text = "txn_id,posting_date,gl_account,amount,department\n" + rows
+    started = upload_and_confirm(client, headers, {"gl_lines": ("g.csv", text.encode())}).json()
+    queue.run_all()
+    note = job_of(client, headers, started["job_id"])["note"]
+    assert (note is not None) == ("1.234" in rows)
+    run = client.post(f"/api/datasets/{started['dataset_id']}/analyze", headers=headers).json()
+    queue.run_all()
+    job = job_of(client, headers, run["job_id"])
+    assert job["status"] == "finished", job["error"]
+
+
+def test_loading_data_again_clears_the_old_results(client, auth_header, queue, data_dir):
+    headers = auth_header()
+    gl = b"txn_id,posting_date,gl_account,amount\n1,2025-03-01,6100,50\n"  # a Saturday: R9
+    started = upload_and_confirm(client, headers, {"gl_lines": ("g.csv", gl)}).json()
+    url = f"/api/datasets/{started['dataset_id']}"
+    queue.run_all()
+    client.post(f"{url}/analyze", headers=headers)
+    queue.run_all()
+    assert client.get(f"{url}/overview", headers=headers).json()["kpis"]["cases"] == 1
+    mapping = {c: c for c in ("txn_id", "posting_date", "gl_account", "amount")}
+    body = {"mapping": {"gl_lines": mapping}}
+    assert client.post(f"{url}/mapping", headers=headers, json=body).status_code == 202
+    queue.run_all()
+    view = client.get(f"{url}/overview", headers=headers).json()
+    assert view["dataset"]["status"] == "ready" and view["kpis"]["cases"] == 0
+
+
+def test_a_second_file_joins_the_dataset_and_the_first_mapping_is_kept(client, auth_header, queue):
+    headers = auth_header()
+    gl = b"txn_id,posting_date,gl_account,amount,note\n1,2025-01-02,6100,5,hi\n"
+    started = upload_and_confirm(client, headers, {"gl_lines": ("g.csv", gl)}).json()
+    url = f"/api/datasets/{started['dataset_id']}"
+    queue.run_all()
+    chosen = {"txn_id": "txn_id", "posting_date": "posting_date", "gl_account": "gl_account"}
+    chosen |= {"amount": "amount", "note": "description"}
+    client.post(f"{url}/mapping", headers=headers, json={"mapping": {"gl_lines": chosen}})
+    queue.run_all()
+
+    resp = client.post(
+        "/api/datasets/upload",
+        headers=headers,
+        files={"file": ("v.csv", b"vendor_id,name\nV1,Acme\n")},
+        data={"dataset_id": str(started["dataset_id"]), "kind": "vendors"},
+    )
+    assert resp.status_code == 201
+    files = client.get(f"{url}/mapping-suggestion", headers=headers).json()["files"]
+    assert set(files) == {"gl_lines", "vendors"}
+    assert {c["source"]: c["target"] for c in files["gl_lines"]["columns"]} == chosen

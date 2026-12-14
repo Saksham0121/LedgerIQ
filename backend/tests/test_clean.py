@@ -17,9 +17,21 @@ def money(*texts):
 
 
 def test_money_formats():
-    assert money("$1,234.50", "(1,234.50)", "($5.00)", "12.5-", "-3", "USD 7", "€ 2", ".5") == [
+    assert money(
+        "$1,234.50", "(1,234.50)", "($5.00)", "12.5-", "-3", "USD 7", "€ 2", ".5", "1.2E+05"
+    ) == [
         Decimal(v)
-        for v in ("1234.50", "-1234.50", "-5.00", "-12.50", "-3.00", "7.00", "2.00", "0.50")
+        for v in (
+            "1234.50",
+            "-1234.50",
+            "-5.00",
+            "-12.50",
+            "-3.00",
+            "7.00",
+            "2.00",
+            "0.50",
+            "120000",
+        )
     ]
     # European decimals and junk must fail loudly rather than turn into a different number
     assert money("1.234,50", "10,00", "12,34,567", "abc", "$", "()", None) == [None] * 7
@@ -103,3 +115,16 @@ def test_messy_samples_come_back_as_they_were(tmp_path, kind, file, headers):
     original = frames[kind].filter(pl.col(id_column).is_in(frame[id_column].implode()))
     got = frame.filter(~pl.col(id_column).str.contains("#")).select(columns)
     assert got.sort(id_column).equals(original.select(columns).sort(id_column))
+
+
+def test_repeated_ids_stay_unique_even_next_to_a_lookalike():
+    raw = pl.DataFrame(
+        {
+            "txn_id": ["A", "A", "A#2"],
+            "posting_date": ["2025-01-02"] * 3,
+            "gl_account": ["6100"] * 3,
+            "amount": ["5"] * 3,
+        }
+    )
+    frame, report = cleaning.clean(raw, "gl_lines", {c: c for c in raw.columns}, "g.csv")
+    assert frame["txn_id"].n_unique() == 3 and report["repeated_ids"] == 2

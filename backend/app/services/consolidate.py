@@ -205,11 +205,14 @@ def run(db: Session, dataset: Dataset) -> dict[str, int]:
     )
     kept = raw.join(suppressed, on=["entity", "detector_name"], how="anti")
 
-    weights = sync_weights(db, set(kept["detector_name"].unique()))
-    findings = score(kept, weights).join(
-        kept.select("txn_id", "entity", "day", "department").unique("txn_id"), on="txn_id"
-    )
-    findings, cases = group(findings)
+    if kept.is_empty():
+        findings = cases = kept  # a clean dataset: nothing to score
+    else:
+        weights = sync_weights(db, set(kept["detector_name"].unique()))
+        findings = score(kept, weights).join(
+            kept.select("txn_id", "entity", "day", "department").unique("txn_id"), on="txn_id"
+        )
+        findings, cases = group(findings)
 
     db.execute(delete(Finding).where(Finding.dataset_id == dataset.id))
     db.execute(delete(Case).where(Case.dataset_id == dataset.id))
@@ -222,7 +225,7 @@ def run(db: Session, dataset: Dataset) -> dict[str, int]:
                     "dataset_id": dataset.id,
                     "pattern": c["pattern"],
                     "severity": c["severity"],
-                    "department": c["department"],
+                    "department": c["department"] and c["department"][:100],
                     "entity": c["entity"][:200],
                     "risk_score": round(c["risk_score"], 4),
                     "exposure": _money(c["exposure"]),

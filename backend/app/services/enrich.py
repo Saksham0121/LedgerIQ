@@ -99,7 +99,8 @@ def enrich_expenses(expenses: pl.DataFrame) -> pl.DataFrame:
 
 def _join(left: pl.DataFrame, right: pl.DataFrame, on: str, columns: dict[str, str]):
     """Left-join `columns` (source -> new name) from a reference table, one row per key."""
-    picked = right.select(on, *(pl.col(s).alias(t) for s, t in columns.items())).unique(on)
+    picked = right.select(on, *(pl.col(s).alias(t) for s, t in columns.items()))
+    picked = picked.unique(on, keep="first", maintain_order=True)  # the same row on every run
     return left.drop([t for t in columns.values() if t in left.columns]).join(
         picked, on=on, how="left"
     )

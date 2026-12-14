@@ -26,7 +26,9 @@ DATE_PATTERNS = [  # (shape of the text, format)
 SLASH_DATE = r"^(\d{1,2})/(\d{1,2})/\d{4}$"
 DATE_AND_TIME = r"^(\S+?)[ T](\d{1,2}:\d{2}(?::\d{2})?)(?:\.\d+)?(?:Z|[+-]\d{2}:?\d{2})?$"
 # digits with optional correctly placed thousands separators: "1,234.50" yes, "1.234,50" no
-NUMBER = r"^-?(\d{1,3}(,\d{3})+|\d+)?(\.\d+)?([eE]-?\d+)?$"
+NUMBER = (
+    r"^-?(\d{1,3}(,\d{3})+|\d+)?(\.\d+)?([eE][+-]?\d+)?$"  # 1.2E+05 is how Excel shows big ones
+)
 
 
 def parse_money(text: pl.Expr) -> pl.Expr:
@@ -218,15 +220,28 @@ def clean(
     frame = finish(frame, source_file)
     report["exact_duplicate_rows"] = frame.height - frame["row_hash"].n_unique()
     if id_column := ID_COLUMN.get(kind):
-        repeat = pl.int_range(pl.len()).over(id_column)
         report["repeated_ids"] = int(frame[id_column].is_duplicated().sum())
         # duplicates are kept (they may be the anomaly) but every row needs its own id
-        frame = frame.with_columns(
-            pl.when(repeat > 0)
-            .then(pl.format("{}#{}", id_column, repeat + 1))
-            .otherwise(id_column)
-            .alias(id_column)
-        )
+        repeat = pl.int_range(pl.len()).over(id_column)
+        while frame[id_column].is_duplicated().any():  # again if the file already had an "A#2"
+            frame = frame.with_columns(
+                pl.when(repeat > 0)
+                .then(pl.format("{}#{}", id_column, repeat + 1))
+                .otherwise(id_column)
+                .alias(id_column)
+            )
     report["rows_written"] = frame.height
     report["nulls"] = {c: frame[c].null_count() for c in schema if frame[c].null_count()}
     return frame, report
+
+
+def separate_ids(frames: dict[str, pl.DataFrame], reports: dict[str, dict]) -> None:
+    """Findings are stored by transaction ID alone, so when claims reuse ledger IDs (both files
+    numbered 1, 2, 3...) every claim ID gets a prefix."""
+    if not {"gl_lines", "expenses"} <= set(frames):
+        return
+    claims = frames["expenses"]
+    shared = claims["claim_id"].is_in(frames["gl_lines"]["txn_id"].implode()).sum()
+    if shared:
+        frames["expenses"] = claims.with_columns(pl.format("EXP:{}", "claim_id").alias("claim_id"))
+        reports["expenses"]["ids_also_in_ledger"] = int(shared)

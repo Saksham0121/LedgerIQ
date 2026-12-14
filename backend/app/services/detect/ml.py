@@ -27,6 +27,13 @@ def _who(row: dict) -> str:
     return "vendor's" if row["source"] == "gl" else "employee's"
 
 
+def _count(row: dict, count: int, days: int) -> str:
+    who = _who(row)[:-2]
+    if count == 1:
+        return f"the only transaction from this {who} in {days} days"
+    return f"{count} transactions from this {who} in {days} days"
+
+
 def _share(what: str, value, share: float) -> str:
     if share < RARE:
         return f"{what} {value} is rare here ({share:.1%} of transactions)"
@@ -44,21 +51,15 @@ SENTENCES = {
         f"amount {f['ratio_to_entity_median']:.1f}x this {_who(row)} typical"
     ),
     "hour": lambda row, f: f"posted at {int(f['hour']):02d}:00",
-    "weekday": lambda row, f: f"posted on a {row['day']:%A}",
-    "day_of_month": lambda row, f: f"posted on day {int(f['day_of_month'])} of the month",
+    "weekday": lambda row, f: f"dated on a {row['day']:%A}",
+    "day_of_month": lambda row, f: f"dated day {int(f['day_of_month'])} of the month",
     "days_to_month_end": lambda row, f: (
-        f"posted {int(f['days_to_month_end'])} days before month end"
+        f"dated {int(f['days_to_month_end'])} days before month end"
     ),
-    "is_weekend": lambda row, f: (
-        "posted on a weekend" if f["is_weekend"] else "posted on a weekday"
-    ),
+    "is_weekend": lambda row, f: "dated on a weekend" if f["is_weekend"] else "dated on a weekday",
     "vendor_age_days": lambda row, f: f"vendor was {int(f['vendor_age_days'])} days old",
-    "count_7d": lambda row, f: (
-        f"{int(f['count_7d'])} transactions from this {_who(row)[:-2]} in 7 days"
-    ),
-    "count_30d": lambda row, f: (
-        f"{int(f['count_30d'])} transactions from this {_who(row)[:-2]} in 30 days"
-    ),
+    "count_7d": lambda row, f: _count(row, int(f["count_7d"]), 7),
+    "count_30d": lambda row, f: _count(row, int(f["count_30d"]), 30),
     "gl_category_mismatch": lambda row, f: (
         "merchant category doesn't fit the account"
         if f["gl_category_mismatch"]
