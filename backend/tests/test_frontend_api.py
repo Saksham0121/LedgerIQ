@@ -1,6 +1,6 @@
 """The read endpoints the frontend uses, on the analysed demo company."""
 
-from app.models import Dataset
+from app.models import Case, Dataset
 
 
 def get(client, headers, url):
@@ -33,7 +33,7 @@ def test_datasets_list_and_overview(client, auth_header, analysed):
     assert sum(d["cases"] for d in view["at_risk_by_department"]) == kpis["cases"]
 
 
-def test_cases_are_paged_sorted_and_filtered(client, auth_header, analysed):
+def test_cases_are_paged_sorted_and_filtered(client, auth_header, analysed, db):
     headers = auth_header("viewer")
     base = f"/api/cases?dataset_id={analysed.id}"
     first = get(client, headers, f"{base}&limit=5")
@@ -53,6 +53,11 @@ def test_cases_are_paged_sorted_and_filtered(client, auth_header, analysed):
     department = first["items"][0]["department"]
     same = get(client, headers, f"{base}&department={department}&limit=200")
     assert all(c["department"] == department for c in same["items"])
+    case = db.get(Case, first["items"][0]["id"])
+    case.department = None
+    db.commit()
+    unknown = get(client, headers, f"{base}&department=unknown")
+    assert case.id in [c["id"] for c in unknown["items"]]
     assert client.get(f"{base}&sort=random", headers=headers).status_code == 422
 
 

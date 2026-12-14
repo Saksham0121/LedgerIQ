@@ -61,7 +61,8 @@ def list_cases(
     filters = [Case.dataset_id == dataset_id]
     for column, value in (
         (Case.severity, severity),
-        (Case.department, department),
+        # the overview groups cases with no department under "unknown"
+        (func.coalesce(Case.department, "unknown"), department),
         (Case.entity, entity),
         (Case.status, status),
     ):

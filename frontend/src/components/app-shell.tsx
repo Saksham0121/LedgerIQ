@@ -1,7 +1,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import { BarChart3, Database, FlaskConical, LayoutDashboard, ListChecks, LogOut, MessageSquare, Moon, Search, Sun } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Navigate, NavLink, Outlet, useNavigate } from 'react-router'
+import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { auth } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { selectDataset, useDatasets, useSelectedDataset } from '@/lib/dataset'
@@ -29,10 +29,10 @@ function DatasetPicker() {
 
   if (!items?.length) return null
   return (
-    <label className="flex items-center gap-2 text-sm">
+    <label className="flex min-w-0 items-center gap-2 text-sm">
       <span className="text-muted-foreground">Dataset</span>
       <select
-        className="h-8 max-w-64 truncate rounded-lg border border-input bg-background px-2 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
+        className="h-8 w-full max-w-64 min-w-0 truncate rounded-lg border border-input bg-background px-2 text-sm outline-none focus-visible:ring-3 focus-visible:ring-ring/50"
         value={selected ?? ''}
         onChange={(e) => selectDataset(Number(e.target.value))}
       >
@@ -86,16 +86,16 @@ export function AppShell() {
         </nav>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="sticky top-0 z-10 flex h-14 items-center justify-between gap-4 border-b bg-background/90 px-4 backdrop-blur md:px-6">
+        <header className="sticky top-0 z-10 flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b bg-background/90 px-4 py-2 backdrop-blur md:px-6">
           {/* shortcut: on small screens the sidebar is hidden and the links below take its place, no drawer. */}
-          <nav className="flex gap-3 overflow-x-auto text-sm md:hidden" aria-label="Main (mobile)">
+          <nav className="order-last flex w-full gap-4 overflow-x-auto text-sm md:hidden" aria-label="Main (mobile)">
             {NAV.map(({ to, label }) => (
               <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => (isActive ? 'font-medium' : 'text-muted-foreground')}>
                 {label}
               </NavLink>
             ))}
           </nav>
-          <div className="ml-auto flex items-center gap-2">
+          <div className="ml-auto flex min-w-0 items-center gap-2">
             <DatasetPicker />
             <Button variant="ghost" size="icon" onClick={toggleTheme} aria-label={theme === 'dark' ? 'Use light theme' : 'Use dark theme'}>
               {theme === 'dark' ? <Sun /> : <Moon />}
@@ -114,5 +114,6 @@ export function AppShell() {
 }
 
 export function RequireAuth() {
-  return auth.token() ? <AppShell /> : <Navigate to="/login" replace />
+  const { pathname, search } = useLocation()
+  return auth.token() ? <AppShell /> : <Navigate to="/login" state={{ from: pathname + search }} replace />
 }
