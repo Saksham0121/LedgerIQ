@@ -7,7 +7,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useDatasets } from '@/lib/dataset'
-import { date, number } from '@/lib/format'
+import { date, number, sentence } from '@/lib/format'
 
 type Dataset = Schemas['DatasetSummary']
 
@@ -32,6 +32,11 @@ function RowActions({ dataset }: { dataset: Dataset }) {
       {(dataset.status === 'uploaded' || (dataset.status === 'failed' && dataset.files.length > 0)) && (
         <Link className={link} to={`/datasets/${dataset.id}/mapping`}>
           Map columns
+        </Link>
+      )}
+      {dataset.files.length > 0 && (
+        <Link className={link} to={`/datasets/upload?dataset=${dataset.id}`}>
+          Add file
         </Link>
       )}
       {loaded && (
@@ -84,7 +89,9 @@ export function DatasetsPage() {
               <TableHead>Status</TableHead>
               <TableHead className="text-right">Rows</TableHead>
               <TableHead>Created</TableHead>
-              <TableHead className="sr-only">Actions</TableHead>
+              <TableHead>
+                <span className="sr-only">Actions</span>
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -92,7 +99,7 @@ export function DatasetsPage() {
               <TableRow key={d.id}>
                 <TableCell className="max-w-72 truncate font-medium">{d.name}</TableCell>
                 <TableCell>
-                  <Badge variant={STATUS_VARIANT[d.status] ?? 'outline'}>{d.status}</Badge>
+                  <Badge variant={STATUS_VARIANT[d.status] ?? 'outline'}>{sentence(d.status)}</Badge>
                 </TableCell>
                 <TableCell className="text-right tabular-nums">{number(rows(d))}</TableCell>
                 <TableCell>{date(d.created_at)}</TableCell>

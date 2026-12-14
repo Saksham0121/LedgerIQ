@@ -1,11 +1,11 @@
 import { useQuery } from '@tanstack/react-query'
 import { useState } from 'react'
-import { useParams } from 'react-router'
+import { Link, useParams } from 'react-router'
 import { api, unwrap } from '@/api/client'
 import { useStartJob } from '@/components/job-actions'
 import { ErrorState, Loading, PageHeader } from '@/components/states'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { kindLabel, percent } from '@/lib/format'
@@ -103,10 +103,16 @@ export function MappingPage() {
           )
         })}
         {confirm.error && <ErrorState error={confirm.error} />}
-        <div>
+        <div className="flex flex-wrap items-center gap-2">
           <Button onClick={() => confirm.mutate(mapping)} disabled={confirm.isPending}>
             {confirm.isPending ? 'Starting…' : 'Confirm and load the data'}
           </Button>
+          <Link className={buttonVariants({ variant: 'outline' })} to={`/datasets/upload?dataset=${datasetId}`}>
+            Add another file
+          </Link>
+          <p className="w-full text-sm text-muted-foreground">
+            Vendor, employee and account lists are optional. With them, LedgerIQ can also check for things like new vendors with large payments.
+          </p>
         </div>
       </div>
     </>

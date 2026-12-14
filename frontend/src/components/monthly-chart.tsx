@@ -43,7 +43,7 @@ export function MonthlyChart({ data }: { data: Overview['monthly'] }) {
         </LineChart>
       </ResponsiveContainer>
       <details className="mt-2 text-sm">
-        <summary className="cursor-pointer text-muted-foreground">Show as a table</summary>
+        <summary className="cursor-pointer py-1 text-muted-foreground">Show as a table</summary>
         <Table>
           <TableHeader>
             <TableRow>

@@ -1,13 +1,9 @@
-const KEY = 'ledgeriq.theme'
 export type Theme = 'light' | 'dark'
 
-export function initialTheme(): Theme {
-  const saved = localStorage.getItem(KEY)
-  if (saved === 'light' || saved === 'dark') return saved
-  return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light'
-}
+// public/theme.js picks the first theme and reads the same key
+export const currentTheme = (): Theme => (document.documentElement.classList.contains('dark') ? 'dark' : 'light')
 
 export function applyTheme(theme: Theme) {
   document.documentElement.classList.toggle('dark', theme === 'dark')
-  localStorage.setItem(KEY, theme)
+  localStorage.setItem('ledgeriq.theme', theme)
 }

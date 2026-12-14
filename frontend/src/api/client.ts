@@ -19,10 +19,11 @@ const withAuth: Middleware = {
     return request
   },
   onResponse({ request, response }) {
-    // An expired or revoked token: start over at login. The login call itself reports its own 401.
+    // An expired or revoked token: sign in again, then come back (RequireAuth keeps the address).
+    // The login call itself reports its own 401.
     if (response.status === 401 && !request.url.endsWith('/api/auth/login')) {
       auth.clear()
-      if (window.location.pathname !== '/login') window.location.assign('/login')
+      if (window.location.pathname !== '/login') window.location.reload()
     }
     return response
   },
@@ -58,7 +59,9 @@ export async function unwrap<T>(
     throw new ApiError('Could not reach the server', 0)
   }
   if (result.error !== undefined || !result.response.ok) {
-    throw new ApiError(detailOf(result.error), result.response.status)
+    // nginx answers 413 itself, with an HTML page
+    const message = result.response.status === 413 ? 'The file is too large (200 MB at most)' : detailOf(result.error)
+    throw new ApiError(message, result.response.status)
   }
   return result.data as T
 }

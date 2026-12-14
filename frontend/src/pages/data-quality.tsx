@@ -7,7 +7,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { kindLabel, number } from '@/lib/format'
+import { kindLabel, number, sentence } from '@/lib/format'
 import { qualityIssues, type QualityReport } from '@/lib/quality'
 
 const SEVERITY = { high: 'destructive', medium: 'secondary', info: 'outline' } as const
@@ -86,10 +86,10 @@ export function DataQualityPage() {
             {issues.map((i) => (
               <TableRow key={`${i.file}-${i.issue}`}>
                 <TableCell>
-                  <Badge variant={SEVERITY[i.severity]}>{i.severity}</Badge>
+                  <Badge variant={SEVERITY[i.severity]}>{sentence(i.severity)}</Badge>
                 </TableCell>
                 <TableCell>{kindLabel(i.file)}</TableCell>
-                <TableCell>{i.issue}</TableCell>
+                <TableCell className="min-w-40 whitespace-normal">{i.issue}</TableCell>
                 <TableCell className="max-w-md text-xs whitespace-normal text-muted-foreground">{i.detail}</TableCell>
               </TableRow>
             ))}

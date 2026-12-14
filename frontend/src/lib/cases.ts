@@ -1,4 +1,5 @@
 import type { Schemas } from '@/api/client'
+import { money } from '@/lib/format'
 
 export type CaseSummary = Schemas['CaseOut']
 export type Rules = Map<string, Schemas['RuleOut']>
@@ -66,7 +67,7 @@ export function describeHit(hit: Hit, rules: Rules): string {
     case 'isolation_forest':
       return (d.reasons as string[]).join('; ')
     case 'peer_z':
-      return `${n('times_typical')}x the typical amount for similar transactions (${n('peer_median')})`
+      return `${n('times_typical')}x the typical amount for similar transactions (${money(Number(d.peer_median), 2)})`
     case 'frequency':
       return `${n('day_count')} transactions in one day, where ${n('usual')} is usual`
     case 'round_amount':
@@ -95,6 +96,8 @@ const FACTS: Record<string, string> = {
   days_late: 'Days late',
 }
 
+const MONEY_FACTS = ['day_total', 'below_limit_by', 'p95_payment']
+
 export function hitFacts(hit: Hit): { label: string; value: string }[] {
   if (hit.detector !== 'rule') return []
   return Object.entries(FACTS)
@@ -102,10 +105,12 @@ export function hitFacts(hit: Hit): { label: string; value: string }[] {
     .map(([key, label]) => {
       const value = hit.details[key]
       const isNumber = typeof value !== 'object' && value !== '' && Number.isFinite(Number(value))
-      return {
-        label,
-        value: Array.isArray(value) ? value.join(', ') : isNumber ? Number(value).toLocaleString(undefined, { maximumFractionDigits: 2 }) : String(value),
-      }
+      const text = isNumber
+        ? MONEY_FACTS.includes(key)
+          ? money(Number(value), 2)
+          : Number(value).toLocaleString(undefined, { maximumFractionDigits: 2 })
+        : String(value)
+      return { label, value: Array.isArray(value) ? value.join(', ') : text }
     })
 }
 

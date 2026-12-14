@@ -1,7 +1,7 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { FileUp } from 'lucide-react'
 import { type DragEvent, type FormEvent, useRef, useState } from 'react'
-import { useNavigate } from 'react-router'
+import { useNavigate, useSearchParams } from 'react-router'
 import { api, unwrap } from '@/api/client'
 import type { operations } from '@/api/schema'
 import { ErrorState, PageHeader } from '@/components/states'
@@ -9,8 +9,8 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { selectDataset } from '@/lib/dataset'
-import { KIND_LABELS } from '@/lib/format'
+import { selectDataset, useDatasets } from '@/lib/dataset'
+import { KIND_LABELS, kindLabel } from '@/lib/format'
 
 type Kind = NonNullable<operations['upload_api_datasets_upload_post']['requestBody']['content']['multipart/form-data']['kind']>
 
@@ -20,6 +20,9 @@ const ACCEPT = '.csv,.xlsx'
 export function UploadPage() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
+  // ?dataset=12 adds the file to that dataset, so rules that compare files can run
+  const target = Number(useSearchParams()[0].get('dataset')) || null
+  const existing = useDatasets().data?.items.find((d) => d.id === target)
   const input = useRef<HTMLInputElement>(null)
   const [file, setFile] = useState<File | null>(null)
   const [kind, setKind] = useState<Kind>('gl_lines')
@@ -36,6 +39,7 @@ export function UploadPage() {
         }),
       ),
     onSuccess: (dataset) => {
+      queryClient.removeQueries({ queryKey: ['mapping-suggestion', dataset.id] })
       selectDataset(dataset.id)
       queryClient.invalidateQueries({ queryKey: ['datasets'] })
       navigate(`/datasets/${dataset.id}/mapping`)
@@ -56,13 +60,17 @@ export function UploadPage() {
     const form = new FormData()
     form.append('file', file)
     form.append('kind', kind)
-    if (name.trim()) form.append('name', name.trim())
+    if (target) form.append('dataset_id', String(target))
+    else if (name.trim()) form.append('name', name.trim())
     upload.mutate(form)
   }
 
   return (
     <>
-      <PageHeader title="Upload a file" description="CSV or Excel. You will check how its columns map before anything is loaded." />
+      <PageHeader
+        title={target ? `Add a file to ${existing?.name ?? 'the dataset'}` : 'Upload a file'}
+        description="CSV or Excel. You will check how its columns map before anything is loaded."
+      />
       <Card className="max-w-2xl">
         <CardContent>
           <form onSubmit={submit} className="grid gap-5">
@@ -83,7 +91,10 @@ export function UploadPage() {
               {file ? <span className="font-medium">{file.name}</span> : <span>Drop a file here, or click to choose one</span>}
               <span className="text-xs text-muted-foreground">CSV or XLSX</span>
             </button>
-            <input ref={input} type="file" accept={ACCEPT} className="sr-only" tabIndex={-1} onChange={(e) => pick(e.target.files?.[0])} />
+            <input ref={input} type="file" accept={ACCEPT} className="sr-only" tabIndex={-1} onChange={(e) => {
+                pick(e.target.files?.[0])
+                e.target.value = '' // so a corrected copy of the same file can be picked again
+              }} />
             <div className="grid gap-4 sm:grid-cols-2">
               <div className="grid gap-1.5">
                 <Label htmlFor="kind">What is in the file?</Label>
@@ -100,11 +111,16 @@ export function UploadPage() {
                   ))}
                 </select>
               </div>
-              <div className="grid gap-1.5">
-                <Label htmlFor="name">Dataset name (optional)</Label>
-                <Input id="name" maxLength={200} placeholder={file?.name ?? 'e.g. FY26 ledger'} value={name} onChange={(e) => setName(e.target.value)} />
-              </div>
+              {!target && (
+                <div className="grid gap-1.5">
+                  <Label htmlFor="name">Dataset name (optional)</Label>
+                  <Input id="name" maxLength={200} placeholder={file?.name ?? 'e.g. FY26 ledger'} value={name} onChange={(e) => setName(e.target.value)} />
+                </div>
+              )}
             </div>
+            {existing?.files.some((f) => f.startsWith(`${kind}/`)) && (
+              <p className="text-sm text-muted-foreground">This replaces the {kindLabel(kind).toLowerCase()} file that is already in this dataset.</p>
+            )}
             {upload.error && <ErrorState error={upload.error} />}
             <div>
               <Button type="submit" disabled={!file || upload.isPending}>

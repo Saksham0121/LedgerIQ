@@ -3,12 +3,14 @@ import { type FormEvent, useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router'
 import { api, auth, unwrap } from '@/api/client'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { Card, CardContent, CardDescription, CardHeader } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { useTitle } from '@/lib/use-title'
 
 export function LoginPage() {
   const navigate = useNavigate()
+  useTitle('Sign in')
   const target: string = useLocation().state?.from ?? '/' // set by RequireAuth, so a shared link survives signing in
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
@@ -31,7 +33,7 @@ export function LoginPage() {
     <main className="flex min-h-svh items-center justify-center p-4">
       <Card className="w-full max-w-sm">
         <CardHeader>
-          <CardTitle className="text-2xl">LedgerIQ</CardTitle>
+          <h1 className="text-2xl font-medium">LedgerIQ</h1>
           <CardDescription>Sign in to review your ledger.</CardDescription>
         </CardHeader>
         <CardContent>

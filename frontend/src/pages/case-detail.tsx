@@ -6,7 +6,7 @@ import { api, unwrap } from '@/api/client'
 import { BarList } from '@/components/bar-list'
 import { DetectorBadges, SeverityBadge, StatusBadge } from '@/components/case-badges'
 import { MatchedPair } from '@/components/matched-pair'
-import { ErrorState, Loading } from '@/components/states'
+import { ErrorState, Loading, PageHeader } from '@/components/states'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -14,6 +14,7 @@ import { useRules } from '@/lib/case-queries'
 import { type CaseDetail, caseTitle, describeHit, detectorLabel, entityName, fieldValue, type Finding, hitFacts, type Rules, shapBars, strongestHits, TXN_FIELDS } from '@/lib/cases'
 import { selectDataset } from '@/lib/dataset'
 import { money, number } from '@/lib/format'
+import { useTitle } from '@/lib/use-title'
 
 // shortcut: a case can hold hundreds of transactions; show the riskiest, page them if reviewers ask for the rest.
 const MAX_ROWS = 100
@@ -155,6 +156,8 @@ export function CaseDetailPage() {
     queryFn: async () => (await unwrap(api.GET('/api/cases/{case_id}', { params: { path: { case_id: caseId } } }))) as unknown as CaseDetail,
   })
 
+  useTitle(detail.data ? caseTitle({ ...detail.data, title: detail.data.explanation?.title }, rules) : 'Case')
+
   // A case opened from a link may belong to another dataset than the one picked in the header.
   const datasetId = detail.data?.dataset_id
   useEffect(() => {
@@ -167,7 +170,7 @@ export function CaseDetailPage() {
     </Link>
   )
   if (detail.isPending) return <>{backLink}<Loading /></>
-  if (detail.error) return <>{backLink}<ErrorState error={detail.error} /></>
+  if (detail.error) return <>{backLink}<PageHeader title="Case" /><ErrorState error={detail.error} /></>
 
   const c = detail.data
   const name = entityName(c)
@@ -197,7 +200,11 @@ export function CaseDetailPage() {
         </dl>
       </div>
       <div className="grid gap-4">
-        {c.explanation && <Explanation explanation={c.explanation} />}
+        {c.explanation ? (
+          <Explanation explanation={c.explanation} />
+        ) : (
+          <p className="text-sm text-muted-foreground">No AI explanation for this case yet. After each analysis, AI explains the 50 riskiest cases.</p>
+        )}
         <div className="grid items-start gap-4 lg:grid-cols-[repeat(auto-fit,minmax(24rem,1fr))]">
           <Evidence findings={c.findings} rules={rules} />
           <ShapChart findings={c.findings} />

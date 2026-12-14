@@ -5,6 +5,8 @@ export const money = (n: number, cents: 0 | 2 = 0) =>
 /** $1.7M, for headline numbers and chart axes. */
 export const moneyShort = (n: number) =>
   n.toLocaleString(undefined, { style: 'currency', currency: 'USD', currencyDisplay: 'narrowSymbol', notation: 'compact', maximumFractionDigits: 1 })
+/** "needs_info" -> "Needs info", for values the API sends in lower case. */
+export const sentence = (value: string) => (value.charAt(0).toUpperCase() + value.slice(1)).replaceAll('_', ' ')
 export const date = (iso: string) => new Date(iso).toLocaleDateString()
 
 export const KIND_LABELS: Record<string, string> = {

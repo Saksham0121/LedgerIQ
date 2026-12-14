@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { CheckCircle2, XCircle } from 'lucide-react'
 import { useEffect } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
-import { api, unwrap } from '@/api/client'
+import { api, ApiError, unwrap } from '@/api/client'
 import { runAnalysis, useStartJob } from '@/components/job-actions'
 import { ErrorState, Loading, PageHeader } from '@/components/states'
 import { Button, buttonVariants } from '@/components/ui/button'
@@ -20,14 +20,17 @@ export function JobPage() {
   const job = useQuery({
     queryKey: ['job', jobId],
     queryFn: () => unwrap(api.GET('/api/jobs/{job_id}', { params: { path: { job_id: jobId } } })),
-    refetchInterval: (query) => (done(query.state.data?.status) ? false : 1000),
+    refetchInterval: ({ state }) => {
+      const noSuchJob = state.error instanceof ApiError && state.error.status >= 400 && state.error.status < 500
+      return done(state.data?.status) || noSuchJob ? false : 1000
+    },
     staleTime: 0,
   })
   const data = job.data
 
   useEffect(() => {
     if (!done(data?.status)) return
-    queryClient.invalidateQueries({ queryKey: ['datasets'] })
+    queryClient.invalidateQueries({ predicate: (query) => query.queryKey[0] !== 'job' }) // every number may have changed
     if (data?.type === 'analyze' && data.status === 'finished') {
       const timer = setTimeout(() => navigate('/', { replace: true }), 800) // let the bar show 100% first
       return () => clearTimeout(timer)
@@ -35,7 +38,7 @@ export function JobPage() {
   }, [data?.status, data?.type, navigate, queryClient])
 
   if (job.isPending) return <Loading />
-  if (job.error) return <ErrorState error={job.error} />
+  if (job.error) return <><PageHeader title="Job" /><ErrorState error={job.error} /></>
 
   const failed = data!.status === 'failed'
   const finished = data!.status === 'finished'

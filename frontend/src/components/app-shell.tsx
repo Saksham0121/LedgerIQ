@@ -5,7 +5,7 @@ import { Navigate, NavLink, Outlet, useLocation, useNavigate } from 'react-route
 import { auth } from '@/api/client'
 import { Button } from '@/components/ui/button'
 import { selectDataset, useDatasets, useSelectedDataset } from '@/lib/dataset'
-import { applyTheme, initialTheme, type Theme } from '@/lib/theme'
+import { applyTheme, currentTheme, type Theme } from '@/lib/theme'
 
 const NAV = [
   { to: '/', label: 'Overview', icon: LayoutDashboard },
@@ -39,6 +39,7 @@ function DatasetPicker() {
         {items.map((d) => (
           <option key={d.id} value={d.id}>
             {d.name}
+            {items.some((other) => other.name === d.name && other.id !== d.id) && ` (#${d.id})`}
           </option>
         ))}
       </select>
@@ -49,7 +50,7 @@ function DatasetPicker() {
 export function AppShell() {
   const navigate = useNavigate()
   const queryClient = useQueryClient()
-  const [theme, setTheme] = useState<Theme>(initialTheme)
+  const [theme, setTheme] = useState<Theme>(currentTheme)
 
   const toggleTheme = () => {
     const next = theme === 'dark' ? 'light' : 'dark'
@@ -64,6 +65,9 @@ export function AppShell() {
 
   return (
     <div className="flex min-h-svh">
+      <a href="#main" className="sr-only z-20 rounded-md bg-primary text-sm text-primary-foreground focus:not-sr-only focus:absolute focus:top-2 focus:left-2 focus:px-3 focus:py-2">
+        Skip to content
+      </a>
       <aside className="sticky top-0 hidden h-svh w-56 shrink-0 flex-col border-r bg-sidebar p-3 md:flex">
         <div className="mb-6 flex items-center gap-2 px-2 pt-1 text-lg font-semibold tracking-tight">
           <BarChart3 className="size-5" aria-hidden /> LedgerIQ
@@ -88,7 +92,7 @@ export function AppShell() {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-10 flex min-h-14 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-b bg-background/90 px-4 py-2 backdrop-blur md:px-6">
           {/* shortcut: on small screens the sidebar is hidden and the links below take its place, no drawer. */}
-          <nav className="order-last flex w-full gap-4 overflow-x-auto text-sm md:hidden" aria-label="Main (mobile)">
+          <nav className="order-last flex w-full justify-between gap-2 overflow-x-auto text-sm [scrollbar-width:none] md:hidden" aria-label="Main (mobile)">
             {NAV.map(({ to, label }) => (
               <NavLink key={to} to={to} end={to === '/'} className={({ isActive }) => (isActive ? 'font-medium' : 'text-muted-foreground')}>
                 {label}
@@ -105,7 +109,7 @@ export function AppShell() {
             </Button>
           </div>
         </header>
-        <main className="mx-auto w-full max-w-6xl flex-1 p-4 md:p-8">
+        <main id="main" tabIndex={-1} className="outline-none mx-auto w-full max-w-6xl flex-1 p-4 md:p-8">
           <Outlet />
         </main>
       </div>

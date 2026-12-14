@@ -3,11 +3,8 @@ import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { RouterProvider } from 'react-router/dom'
 import { ApiError } from '@/api/client'
-import { applyTheme, initialTheme } from '@/lib/theme'
 import { router } from '@/router'
 import './index.css'
-
-applyTheme(initialTheme())
 
 const queryClient = new QueryClient({
   defaultOptions: {

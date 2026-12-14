@@ -12,7 +12,7 @@ import { type CaseFilters, changeFilters, PAGE_SIZE, readFilters, SEVERITIES, ST
 import { useOverview, useRules } from '@/lib/case-queries'
 import { caseTitle, detectorLabel } from '@/lib/cases'
 import { useSelectedDataset } from '@/lib/dataset'
-import { money, number } from '@/lib/format'
+import { money, number, sentence } from '@/lib/format'
 
 type Change = (changes: Parameters<typeof changeFilters>[1]) => void
 
@@ -58,7 +58,7 @@ function Filters({ filters, datasetId, change }: { filters: CaseFilters; dataset
 
   return (
     <div className="mb-4 flex flex-wrap items-end gap-3">
-      <Choice label="Severity" value={filters.severity} options={SEVERITIES.map((s) => [s, s])} onChange={(severity) => change({ severity })} />
+      <Choice label="Severity" value={filters.severity} options={SEVERITIES.map((s) => [s, sentence(s)])} onChange={(severity) => change({ severity })} />
       <Choice
         label="Problem type"
         value={filters.detector}
@@ -71,7 +71,7 @@ function Filters({ filters, datasetId, change }: { filters: CaseFilters; dataset
         options={(overview?.at_risk_by_department ?? []).map((d) => [d.name, d.name === 'unknown' ? 'No department' : d.name])}
         onChange={(department) => change({ department })}
       />
-      <Choice label="Status" value={filters.status} options={STATUSES.map((s) => [s, s.replace('_', ' ')])} onChange={(status) => change({ status })} />
+      <Choice label="Status" value={filters.status} options={STATUSES.map((s) => [s, sentence(s)])} onChange={(status) => change({ status })} />
       {/* typed filters apply on Enter; the key resets the boxes when the URL changes under them */}
       <form key={JSON.stringify(typed)} onSubmit={apply} className="flex flex-wrap items-end gap-3">
         <Field label="Vendor or employee ID">

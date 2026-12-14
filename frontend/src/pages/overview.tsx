@@ -20,9 +20,9 @@ function Kpi({ label, value, exact, note }: { label: string; value: string; exac
     <Card>
       <CardHeader>
         <CardDescription>{label}</CardDescription>
-        <CardTitle className="text-3xl" title={exact}>
+        <p className="text-3xl font-medium" title={exact}>
           {value}
-        </CardTitle>
+        </p>
         <p className="text-xs text-muted-foreground">{note}</p>
       </CardHeader>
     </Card>
@@ -115,7 +115,7 @@ export function OverviewPage() {
     <>
       {header}
       <div className="grid gap-4">
-        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
           <Kpi label="Money at risk" value={moneyShort(k.at_risk)} exact={money(k.at_risk)} note={`across ${number(k.findings)} flagged transactions`} />
           <Kpi label="Cases to review" value={number(k.open_cases)} note={`of ${number(k.cases)}, ${number(k.high_severity_cases)} high severity`} />
           <Kpi label="Share of spend flagged" value={k.spend > 0 ? `${((k.at_risk / k.spend) * 100).toFixed(1)}%` : '–'} note="money at risk ÷ total spend" />
