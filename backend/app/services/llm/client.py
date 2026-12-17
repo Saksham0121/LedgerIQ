@@ -100,6 +100,8 @@ def ask[T: BaseModel](
     except anthropic.RateLimitError as error:
         raise LLMError("Still rate limited by the Claude API after retries") from error
     except anthropic.APIStatusError as error:
+        if error.status_code in (500, 503, 504, 529):
+            raise LLMError("Claude is overloaded right now, try again in a minute") from error
         raise LLMError(f"The Claude API returned {error.status_code}") from error
     except anthropic.APIConnectionError as error:
         raise LLMError("Could not reach the Claude API") from error
@@ -145,6 +147,8 @@ def _ask_gemini[T: BaseModel](
             ) from error
         if error.code == 429:
             raise LLMError("Still rate limited by the Gemini API after retries") from error
+        if error.code in (500, 503, 504):
+            raise LLMError("Gemini is overloaded right now, try again in a minute") from error
         raise LLMError(f"The Gemini API returned {error.code}") from error
     except OSError as error:  # httpx connection and time-out errors
         raise LLMError("Could not reach the Gemini API") from error

@@ -159,6 +159,7 @@ def test_gemini_answers_are_validated_and_failures_become_errors(monkeypatch):
             "daily quota",
         ),
         (None, None, genai_errors.APIError(403, {}), "key was rejected"),
+        (None, None, genai_errors.APIError(503, {}), "overloaded right now"),
     ):
         monkeypatch.setattr(
             client, "_gemini", lambda f=finish, t=text, e=error: fake_gemini(f, t, e)
