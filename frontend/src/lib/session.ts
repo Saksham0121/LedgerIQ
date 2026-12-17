@@ -8,3 +8,10 @@ export function useSession(): 'checking' | 'in' | 'out' {
   if (hasToken || me.data) return 'in'
   return me.isPending ? 'checking' : 'out'
 }
+
+/** What the signed-in user may do. The API enforces the same rules; this only hides buttons. */
+export function useRole() {
+  const me = useQuery({ queryKey: ['me'], queryFn: () => unwrap(api.GET('/api/auth/me')), staleTime: Infinity })
+  const role = me.data?.role
+  return { canReview: role === 'admin' || role === 'reviewer', isAdmin: role === 'admin' }
+}

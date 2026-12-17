@@ -313,11 +313,31 @@ export interface paths {
         /**
          * Case Detail
          * @description Everything for the case page: its transactions with each detector's details (SHAP reasons
-         *     included), the transactions they were matched against, and the explanation.
+         *     included), the transactions they were matched against, the explanation and the reviews.
          */
         get: operations["case_detail_api_cases__case_id__get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/cases/{case_id}/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Give Feedback
+         * @description A reviewer's decision. It sets the case status, survives re-runs and tunes the weights.
+         */
+        post: operations["give_feedback_api_cases__case_id__feedback_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -418,6 +438,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/eval/weights": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Weights
+         * @description Each detector's base weight, the reviews it got and the weight the next analysis uses.
+         */
+        get: operations["weights_api_eval_weights_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/eval/{dataset_id}": {
         parameters: {
             query?: never;
@@ -433,6 +473,47 @@ export interface paths {
         put?: never;
         post?: never;
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/suppressions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Suppressions
+         * @description Vendor or employee + pattern pairs that analyses no longer flag.
+         */
+        get: operations["list_suppressions_api_suppressions_get"];
+        put?: never;
+        /**
+         * Add Suppression
+         * @description Applies from the next analysis on. Adding a pair twice is harmless.
+         */
+        post: operations["add_suppression_api_suppressions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/suppressions/{suppression_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove Suppression */
+        delete: operations["remove_suppression_api_suppressions__suppression_id__delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -545,6 +626,16 @@ export interface components {
              */
             created_at: string;
         };
+        /** FeedbackBody */
+        FeedbackBody: {
+            /**
+             * Decision
+             * @enum {string}
+             */
+            decision: "confirm" | "dismiss" | "needs_info";
+            /** Comment */
+            comment?: string | null;
+        };
         /** HTTPValidationError */
         HTTPValidationError: {
             /** Detail */
@@ -619,11 +710,31 @@ export interface components {
             enabled: boolean;
             /** Is Custom */
             is_custom: boolean;
+            /** Hits */
+            hits?: number | null;
         };
         /** RulePatch */
         RulePatch: {
             /** Enabled */
             enabled: boolean;
+        };
+        /** SuppressionIn */
+        SuppressionIn: {
+            /** Entity */
+            entity: string;
+            /** Pattern */
+            pattern: string;
+        };
+        /** SuppressionOut */
+        SuppressionOut: {
+            /** Entity */
+            entity: string;
+            /** Pattern */
+            pattern: string;
+            /** Id */
+            id: number;
+            /** Created By */
+            created_by: string | null;
         };
         /** Token */
         Token: {
@@ -647,6 +758,19 @@ export interface components {
             input?: unknown;
             /** Context */
             ctx?: Record<string, never>;
+        };
+        /** WeightOut */
+        WeightOut: {
+            /** Detector Name */
+            detector_name: string;
+            /** Base */
+            base: number;
+            /** Confirmed */
+            confirmed: number;
+            /** Dismissed */
+            dismissed: number;
+            /** Weight */
+            weight: number;
         };
     };
     responses: never;
@@ -1166,9 +1290,48 @@ export interface operations {
             };
         };
     };
-    list_rules_api_rules_get: {
+    give_feedback_api_cases__case_id__feedback_post: {
         parameters: {
             query?: never;
+            header?: never;
+            path: {
+                case_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FeedbackBody"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        [key: string]: unknown;
+                    };
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_rules_api_rules_get: {
+        parameters: {
+            query?: {
+                dataset_id?: number | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -1182,6 +1345,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["RuleOut"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -1322,6 +1494,26 @@ export interface operations {
             };
         };
     };
+    weights_api_eval_weights_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WeightOut"][];
+                };
+            };
+        };
+    };
     latest_api_eval__dataset_id__get: {
         parameters: {
             query?: never;
@@ -1343,6 +1535,88 @@ export interface operations {
                         [key: string]: unknown;
                     };
                 };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_suppressions_api_suppressions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuppressionOut"][];
+                };
+            };
+        };
+    };
+    add_suppression_api_suppressions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SuppressionIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SuppressionOut"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_suppression_api_suppressions__suppression_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                suppression_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             /** @description Validation Error */
             422: {

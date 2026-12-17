@@ -1,4 +1,4 @@
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router'
 import { api, auth, unwrap } from '@/api/client'
@@ -12,6 +12,7 @@ import { useTitle } from '@/lib/use-title'
 
 export function LoginPage() {
   const navigate = useNavigate()
+  const queryClient = useQueryClient()
   useTitle('Sign in')
   const target: string = useLocation().state?.from ?? '/' // set by RequireAuth, so a shared link survives signing in
   const [email, setEmail] = useState('')
@@ -20,6 +21,7 @@ export function LoginPage() {
     mutationFn: () => unwrap(api.POST('/api/auth/login', { body: { email, password } })),
     onSuccess: (token) => {
       auth.save(token.access_token)
+      queryClient.removeQueries({ queryKey: ['me'] }) // the role may be someone else's after an expired session
       navigate(target, { replace: true })
     },
   })

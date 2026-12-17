@@ -5,6 +5,7 @@ import { Link, useLocation, useParams } from 'react-router'
 import { api, unwrap } from '@/api/client'
 import { BarList } from '@/components/bar-list'
 import { DetectorBadges, SeverityBadge, StatusBadge } from '@/components/case-badges'
+import { CaseReview } from '@/components/case-review'
 import { MatchedPair } from '@/components/matched-pair'
 import { ErrorState, Loading, PageHeader } from '@/components/states'
 import { Badge } from '@/components/ui/badge'
@@ -200,6 +201,7 @@ export function CaseDetailPage() {
         </dl>
       </div>
       <div className="grid gap-4">
+        <CaseReview c={c} rules={rules} />
         {c.explanation ? (
           <Explanation explanation={c.explanation} />
         ) : (

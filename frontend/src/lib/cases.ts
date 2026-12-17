@@ -42,8 +42,11 @@ export type CaseDetail = {
     suggested_next_step: string
     confidence: string
   } | null
+  feedback: Review[]
   findings: Finding[]
 }
+export type Decision = 'confirm' | 'dismiss' | 'needs_info'
+export type Review = { decision: Decision; comment: string | null; by: string | null; at: string }
 
 const DETECTORS: Record<string, string> = {
   isolation_forest: 'Unusual mix of features (ML)',
@@ -51,6 +54,7 @@ const DETECTORS: Record<string, string> = {
   frequency: 'Burst of activity',
   round_amount: 'Unusual round amount',
   benford: "Digits break Benford's law",
+  dept_drift: 'Department spending jump',
 }
 
 /** "R5" -> "Split purchase". Falls back to the raw name while the rules load. */
