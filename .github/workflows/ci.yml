@@ -42,7 +42,7 @@ jobs:
       JWT_SECRET: ci-only-secret-ci-only-secret-ci-only
     steps:
       - uses: actions/checkout@v7
-      - uses: astral-sh/setup-uv@v10
+      - uses: astral-sh/setup-uv@v10.4.2  # this action publishes no moving major tag
         with:
           version: "0.13.10"
           python-version: "3.12"
