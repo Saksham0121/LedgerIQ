@@ -1,18 +1,7 @@
 import { Link } from 'react-router'
-import { Empty, ErrorState, PageHeader } from '@/components/states'
+import { ErrorState, PageHeader } from '@/components/states'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { useTitle } from '@/lib/use-title'
-
-export function Placeholder({ title }: { title: string }) {
-  return (
-    <>
-      <PageHeader title={title} />
-      <Empty title={`${title} is on its way`}>
-        <p className="text-sm text-muted-foreground">This page arrives in a later build.</p>
-      </Empty>
-    </>
-  )
-}
 
 /** A page crashed, or its code could not be loaded (after an update, or offline). */
 export function RouteError() {
