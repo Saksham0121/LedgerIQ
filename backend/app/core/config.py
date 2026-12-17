@@ -1,7 +1,7 @@
 from functools import lru_cache
 from pathlib import Path
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -24,6 +24,13 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = None  # used only when no Anthropic key is set
     gemini_model: str = "gemini-3.5-flash"
     llm_timeout_seconds: float = Field(default=60, gt=0)
+
+    @field_validator("jwt_secret")
+    @classmethod
+    def not_the_example(cls, value: SecretStr) -> SecretStr:
+        if "CHANGE_ME" in value.get_secret_value():
+            raise ValueError("JWT_SECRET is still the example value: openssl rand -hex 32")
+        return value
 
     # Only read by `python -m app.seed`
     admin_email: str | None = None

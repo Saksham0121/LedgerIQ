@@ -1,10 +1,12 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Request
 from pydantic import BaseModel, Field
 from sqlalchemy import select
 
 from app.api.deps import CurrentUser, DbSession
+from app.core import limits
 from app.core.security import DUMMY_HASH, create_access_token, password_hash
 from app.models import User
+from app.services import audit
 
 router = APIRouter(prefix="/auth", tags=["auth"])
 
@@ -24,13 +26,22 @@ class Me(BaseModel):
     role: str
 
 
-# shortcut: no rate limit on login yet, add it with the Day 14 hardening.
+LOGIN_LIMIT = (10, 300)  # attempts per address per 5 minutes
+
+
 @router.post("/login")
-def login(body: LoginRequest, db: DbSession) -> Token:
-    user = db.scalar(select(User).where(User.email == body.email.strip().lower()))
+def login(body: LoginRequest, request: Request, db: DbSession) -> Token:
+    ip = limits.client_ip(request)
+    limits.check(f"login:{ip}", *LOGIN_LIMIT)
+    email = body.email.strip().lower()
+    user = db.scalar(select(User).where(User.email == email))
     valid = password_hash.verify(body.password, user.password_hash if user else DUMMY_HASH)
     if not (user and valid and user.is_active):
+        audit.record(db, user, "login_failed", email=email[:254], ip=ip)
+        db.commit()
         raise HTTPException(401, "Wrong email or password")
+    audit.record(db, user, "login", ip=ip)
+    db.commit()
     return Token(access_token=create_access_token(user.id))
 
 

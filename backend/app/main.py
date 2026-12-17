@@ -1,13 +1,17 @@
-from fastapi import FastAPI
+import logging
+
+from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import DataError
 
 from app.api import (
     ask,
+    audit,
     auth,
     cases,
     datasets,
     evaluation,
+    exports,
     health,
     jobs,
     rules,
@@ -31,6 +35,13 @@ def unstorable_value(request, error: DataError) -> JSONResponse:
     return JSONResponse({"detail": detail}, status_code=422)
 
 
+@app.exception_handler(Exception)
+def unexpected(request: Request, error: Exception) -> JSONResponse:
+    """Same JSON shape as every other error; the traceback goes to the log, never the client."""
+    logging.getLogger("app").exception("%s %s failed", request.method, request.url.path)
+    return JSONResponse({"detail": "Something went wrong on our side. Try again."}, 500)
+
+
 app.include_router(health.router, prefix="/api")
 app.include_router(auth.router, prefix="/api")
 app.include_router(system.router, prefix="/api")
@@ -41,3 +52,5 @@ app.include_router(rules.router, prefix="/api")
 app.include_router(ask.router, prefix="/api")
 app.include_router(evaluation.router, prefix="/api")
 app.include_router(suppressions.router, prefix="/api")
+app.include_router(exports.router, prefix="/api")
+app.include_router(audit.router, prefix="/api")

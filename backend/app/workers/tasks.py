@@ -1,6 +1,6 @@
 from datetime import UTC, datetime
 
-from app.services import analyze
+from app.services import analyze, export
 from app.services.ingest import job
 from app.services.llm import explain
 
@@ -20,3 +20,7 @@ def analyze_dataset(job_id: int) -> None:
 
 def explain_cases(job_id: int) -> None:
     explain.run(job_id)
+
+
+def export_dataset(job_id: int) -> None:
+    export.run(job_id)

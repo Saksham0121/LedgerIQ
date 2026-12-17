@@ -3,10 +3,13 @@ from pydantic import BaseModel, Field
 
 from app.api.datasets import get_dataset
 from app.api.deps import CurrentUser, DbSession
+from app.core import limits
 from app.models import Dataset
+from app.services import audit
 from app.services.llm import client, hypotheses, nl_to_sql
 
 router = APIRouter(prefix="/ask", tags=["ask"])
+ASK_LIMIT = (20, 3600)  # questions per user per hour: each one costs LLM calls
 
 
 class AskBody(BaseModel):
@@ -29,6 +32,9 @@ def ask(body: AskBody, db: DbSession, user: CurrentUser) -> dict:
         raise HTTPException(
             503, "Ask needs ANTHROPIC_API_KEY or GEMINI_API_KEY to be set on the server"
         )
+    limits.check(f"ask:{user.id}", *ASK_LIMIT)
+    audit.record(db, user, "ask", dataset_id=dataset.id, question=body.question)
+    db.commit()  # kept even if the LLM call fails
     try:
         return nl_to_sql.answer(db, dataset, body.question)
     except client.LLMError as error:

@@ -9,7 +9,7 @@ from sqlalchemy import exists, func, or_, select
 from app.api.datasets import get_dataset
 from app.api.deps import CurrentUser, DbSession, Editor
 from app.models import Case, CaseExplanation, Feedback, Finding, FindingRaw, User
-from app.services import consolidate
+from app.services import audit, consolidate
 
 router = APIRouter(prefix="/cases", tags=["cases"])
 SORTS = {
@@ -220,5 +220,6 @@ def give_feedback(case_id: int, body: FeedbackBody, db: DbSession, user: Editor)
         )
     )
     case.status = consolidate.STATUS[body.decision]
+    audit.record(db, user, "feedback", case_id=case.id, decision=body.decision)
     db.commit()
     return {"status": case.status}

@@ -17,7 +17,7 @@ from app.core.db import get_engine, sqlalchemy_url
 from app.core.security import create_access_token, password_hash
 from app.main import app
 from app.models import Base, User
-from app.services import analyze
+from app.services import analyze, export
 from app.services.detect import rule_report
 from app.services.ingest import job as ingest_job
 from app.services.llm import explain
@@ -76,7 +76,7 @@ class FakeQueue:
     def run_all(self):
         while self.jobs:
             name, args = self.jobs.pop(0)
-            assert name in (ingest_job.TASK, analyze.TASK, explain.TASK), name
+            assert name in (ingest_job.TASK, analyze.TASK, explain.TASK, export.TASK), name
             getattr(tasks, name.rsplit(".", 1)[1])(*args)
 
 
@@ -86,6 +86,7 @@ def queue(monkeypatch):
     monkeypatch.setattr(ingest_job, "get_queue", lambda: fake)
     monkeypatch.setattr(analyze, "get_queue", lambda: fake)
     monkeypatch.setattr(explain, "get_queue", lambda name: fake)
+    monkeypatch.setattr(export, "get_queue", lambda: fake)
     return fake
 
 
@@ -157,3 +158,44 @@ def env_independent(monkeypatch):
     monkeypatch.setattr(get_settings(), "auth_required", True)
     monkeypatch.setattr(get_settings(), "anthropic_api_key", None)
     monkeypatch.setattr(get_settings(), "gemini_api_key", None)
+
+
+class FakeCounters:
+    """Just enough of a Redis pipeline for app.core.limits: incr, expire, ttl."""
+
+    def __init__(self):
+        self.counts: dict[str, int] = {}
+        self.ops: list = []
+
+    def pipeline(self):
+        self.ops = []
+        return self
+
+    def incr(self, key):
+        self.ops.append(("incr", key))
+
+    def expire(self, key, seconds, nx=False):
+        self.ops.append(("expire", key))
+
+    def ttl(self, key):
+        self.ops.append(("ttl", key))
+
+    def execute(self):
+        out = []
+        for op, key in self.ops:
+            if op == "incr":
+                self.counts[key] = self.counts.get(key, 0) + 1
+                out.append(self.counts[key])
+            else:
+                out.append(True if op == "expire" else 60)
+        return out
+
+
+@pytest.fixture(autouse=True)
+def counters(monkeypatch):
+    """Rate limits count in memory, never in a real Redis."""
+    from app.core import limits
+
+    fake = FakeCounters()
+    monkeypatch.setattr(limits, "get_redis", lambda: fake)
+    return fake

@@ -12,7 +12,7 @@ from starlette.datastructures import UploadFile
 from app.api.deps import CurrentUser, DbSession, Editor
 from app.core.config import get_settings
 from app.models import Dataset, DQReport, User
-from app.services import analyze, insights
+from app.services import analyze, audit, insights
 from app.services.ingest import job, load, mapping, storage
 from app.services.schema import SCHEMAS
 
@@ -99,6 +99,7 @@ def store_file(
     files = storage.uploaded_files(dataset.id)
     dataset.source_files = [f"{k}/{path.name}" for k, path in files.items()]
     dataset.status = "uploaded"
+    audit.record(db, user, "upload", dataset_id=dataset.id, file=filename, kind=kind)
     db.commit()
     return dataset_out(dataset)
 
@@ -192,6 +193,7 @@ def confirm_mapping(dataset_id: int, body: MappingBody, db: DbSession, user: Edi
     dataset = get_dataset(db, dataset_id)
     refuse_if_busy(db, dataset)
     save_mapping(db, dataset, body.mapping)
+    audit.record(db, user, "mapping", dataset_id=dataset.id)
     return start_ingest(db, dataset)
 
 
@@ -201,6 +203,7 @@ def load_demo(db: DbSession, user: Editor) -> JobStarted:
     dataset = Dataset(name="Demo company (synthetic)", created_by=user.id)
     db.add(dataset)
     db.flush()
+    audit.record(db, user, "load_demo", dataset_id=dataset.id)
     return start_ingest(db, dataset, demo=True)
 
 
@@ -211,6 +214,7 @@ def analyze_dataset(dataset_id: int, db: DbSession, user: Editor) -> JobStarted:
     refuse_if_busy(db, dataset)
     if not dataset.parquet_path:
         raise HTTPException(409, "Load the data first: this dataset has not been ingested")
+    audit.record(db, user, "analyze", dataset_id=dataset.id)
     return queued(db, dataset, lambda: analyze.start(db, dataset))
 
 

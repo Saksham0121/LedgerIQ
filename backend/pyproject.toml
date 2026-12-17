@@ -26,6 +26,7 @@ dependencies = [
     "anthropic>=1.0",
     "google-genai>=1.0",
     "sqlglot>=25",
+    "fpdf2>=2.8",
 ]
 
 [dependency-groups]

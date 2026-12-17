@@ -8,6 +8,7 @@ from app.api.ask import ready
 from app.api.datasets import get_dataset
 from app.api.deps import Admin, CurrentUser, DbSession, Editor
 from app.models import FindingRaw, Rule
+from app.services import audit
 from app.services.detect import custom_rules, rules_engine, sql_guard
 
 router = APIRouter(prefix="/rules", tags=["rules"])
@@ -71,6 +72,7 @@ def set_enabled(rule_id: int, body: RulePatch, db: DbSession, user: Admin) -> Ru
     if row is None:
         raise HTTPException(404, "Rule not found")
     row.enabled = body.enabled
+    audit.record(db, user, "rule_toggle", rule=row.name, enabled=body.enabled)
     db.commit()
     return rule_out(row, {r.name: r for r in rules_engine.all_rules()})
 
@@ -95,4 +97,6 @@ def save_custom(body: CustomRule, db: DbSession, user: Editor) -> RuleOut:
         row = custom_rules.save(db, dataset, meta, body.sql, user.id)
     except (ValueError, sql_guard.SqlRejected) as error:
         raise HTTPException(422, str(error)) from None
+    audit.record(db, user, "rule_create", rule=row.name, dataset_id=dataset.id)
+    db.commit()
     return rule_out(row, {r.name: r for r in rules_engine.all_rules()})

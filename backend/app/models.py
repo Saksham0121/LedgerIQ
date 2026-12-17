@@ -90,7 +90,7 @@ class Dataset(Created, Base):
 class Job(Created, Base):
     __tablename__ = "jobs"
     __table_args__ = (
-        one_of("type", ("ingest", "analyze", "explain")),
+        one_of("type", ("ingest", "analyze", "explain", "export")),
         one_of("status", ("queued", "running", "finished", "failed")),
         CheckConstraint("progress BETWEEN 0 AND 100", name="progress_range"),
     )
@@ -248,6 +248,7 @@ class LLMCache(Created, Base):
 
 class AuditLog(Created, Base):
     __tablename__ = "audit_log"
+    __table_args__ = (Index("ix_audit_log_created_at", "created_at"),)
 
     id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     user_id: Mapped[int | None] = user_fk()

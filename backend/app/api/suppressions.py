@@ -5,6 +5,7 @@ from sqlalchemy.dialects.postgresql import insert
 
 from app.api.deps import CurrentUser, DbSession, Editor
 from app.models import Suppression, User
+from app.services import audit
 
 router = APIRouter(prefix="/suppressions", tags=["suppressions"])
 
@@ -41,6 +42,7 @@ def add_suppression(body: SuppressionIn, db: DbSession, user: Editor) -> Suppres
         .values(entity=body.entity, pattern=body.pattern, created_by=user.id)
         .on_conflict_do_nothing(index_elements=["entity", "pattern"])
     )
+    audit.record(db, user, "suppression_add", entity=body.entity, pattern=body.pattern)
     db.commit()
     row = db.scalar(
         select(Suppression).where(
@@ -58,6 +60,7 @@ def remove_suppression(suppression_id: int, db: DbSession, user: Editor) -> Resp
     row = db.get(Suppression, suppression_id) if 0 < suppression_id < 2**31 else None
     if row is None:
         raise HTTPException(404, "Suppression not found")
+    audit.record(db, user, "suppression_remove", entity=row.entity, pattern=row.pattern)
     db.delete(row)
     db.commit()
     return Response(status_code=204)
