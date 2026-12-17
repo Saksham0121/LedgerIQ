@@ -1,17 +1,16 @@
-from typing import Annotated, Literal
+from typing import Literal
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
-from sqlalchemy import select
+from sqlalchemy import func, select
 
 from app.api.ask import ready
-from app.api.deps import CurrentUser, DbSession, require_role
-from app.models import Rule, User
+from app.api.datasets import get_dataset
+from app.api.deps import Admin, CurrentUser, DbSession, Editor
+from app.models import FindingRaw, Rule
 from app.services.detect import custom_rules, rules_engine, sql_guard
 
 router = APIRouter(prefix="/rules", tags=["rules"])
-Admin = Annotated[User, Depends(require_role("admin"))]
-Editor = Annotated[User, Depends(require_role("admin", "reviewer"))]
 
 
 class RuleOut(BaseModel):
@@ -23,6 +22,7 @@ class RuleOut(BaseModel):
     requires: list[str]
     enabled: bool
     is_custom: bool
+    hits: int | None = None  # in the dataset's last analysis
 
 
 def rule_out(row: Rule, files: dict) -> RuleOut:
@@ -40,10 +40,25 @@ def rule_out(row: Rule, files: dict) -> RuleOut:
 
 
 @router.get("")
-def list_rules(db: DbSession, user: CurrentUser) -> list[RuleOut]:
+def list_rules(db: DbSession, user: CurrentUser, dataset_id: int | None = None) -> list[RuleOut]:
     files = {r.name: r for r in rules_engine.all_rules()}
     rules_engine.sync(db, rules_engine.load_rules())  # a fresh install lists rules before any run
-    return [rule_out(r, files) for r in db.scalars(select(Rule).order_by(Rule.id))]
+    hits = None
+    if dataset_id is not None and get_dataset(db, dataset_id).status == "analyzed":
+        hits = dict(
+            db.execute(
+                select(FindingRaw.detector_name, func.count())
+                .where(FindingRaw.dataset_id == dataset_id)
+                .group_by(FindingRaw.detector_name)
+            ).all()
+        )
+    rows = db.scalars(select(Rule).order_by(Rule.id))
+    return [
+        rule_out(r, files).model_copy(
+            update={"hits": None if hits is None else hits.get(r.name, 0)}
+        )
+        for r in rows
+    ]
 
 
 class RulePatch(BaseModel):

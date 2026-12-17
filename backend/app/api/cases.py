@@ -3,12 +3,12 @@ from pathlib import Path
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from sqlalchemy import exists, func, or_, select
 
 from app.api.datasets import get_dataset
-from app.api.deps import CurrentUser, DbSession
-from app.models import Case, CaseExplanation, Finding, FindingRaw
+from app.api.deps import CurrentUser, DbSession, Editor
+from app.models import Case, CaseExplanation, Feedback, Finding, FindingRaw, User
 from app.services import consolidate
 
 router = APIRouter(prefix="/cases", tags=["cases"])
@@ -113,13 +113,18 @@ def list_cases(
     return CasePage(items=items, total=total, limit=limit, offset=offset)
 
 
-@router.get("/{case_id}")
-def case_detail(case_id: int, db: DbSession, user: CurrentUser) -> dict:
-    """Everything for the case page: its transactions with each detector's details (SHAP reasons
-    included), the transactions they were matched against, and the explanation."""
+def find_case(db, case_id: int) -> Case:
     case = db.get(Case, case_id) if 0 < case_id < 2**31 else None
     if case is None:
         raise HTTPException(404, "Case not found")
+    return case
+
+
+@router.get("/{case_id}")
+def case_detail(case_id: int, db: DbSession, user: CurrentUser) -> dict:
+    """Everything for the case page: its transactions with each detector's details (SHAP reasons
+    included), the transactions they were matched against, the explanation and the reviews."""
+    case = find_case(db, case_id)
     dataset = get_dataset(db, case.dataset_id)
     findings = db.scalars(
         select(Finding).where(Finding.case_id == case.id).order_by(Finding.risk_score.desc())
@@ -149,6 +154,15 @@ def case_detail(case_id: int, db: DbSession, user: CurrentUser) -> dict:
         "exposure": case.exposure,
         "status": case.status,
         "explanation": explanation.explanation if explanation else None,
+        "feedback": [
+            {"decision": f.decision, "comment": f.comment, "by": email, "at": f.created_at}
+            for f, email in db.execute(
+                select(Feedback, User.email)
+                .outerjoin(User, User.id == Feedback.user_id)
+                .where(Feedback.case_id == case.id)
+                .order_by(Feedback.id.desc())
+            )
+        ],
         "findings": [
             {
                 "txn_id": f.txn_id,
@@ -176,3 +190,35 @@ def case_detail(case_id: int, db: DbSession, user: CurrentUser) -> dict:
             for f in findings
         ],
     }
+
+
+class FeedbackBody(BaseModel):
+    decision: Literal["confirm", "dismiss", "needs_info"]
+    comment: str | None = Field(None, max_length=2000)
+
+
+@router.post("/{case_id}/feedback", status_code=201)
+def give_feedback(case_id: int, body: FeedbackBody, db: DbSession, user: Editor) -> dict:
+    """A reviewer's decision. It sets the case status, survives re-runs and tunes the weights."""
+    case = find_case(db, case_id)
+    found = db.execute(select(Finding.txn_id, Finding.detectors).where(Finding.case_id == case.id))
+    txn_ids, detectors = set(), set()
+    for txn_id, names in found:
+        txn_ids.add(txn_id)
+        detectors.update(names)
+    db.add(
+        Feedback(
+            case_id=case.id,
+            dataset_id=case.dataset_id,
+            pattern=case.pattern,
+            entity=case.entity,
+            detectors=sorted(detectors),
+            txn_ids=sorted(txn_ids),
+            user_id=user.id,
+            decision=body.decision,
+            comment=(body.comment or "").strip() or None,
+        )
+    )
+    case.status = consolidate.STATUS[body.decision]
+    db.commit()
+    return {"status": case.status}

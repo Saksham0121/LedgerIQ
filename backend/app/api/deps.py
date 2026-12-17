@@ -40,3 +40,7 @@ def require_role(*roles: str):
         return user
 
     return check
+
+
+Admin = Annotated[User, Depends(require_role("admin"))]
+Editor = Annotated[User, Depends(require_role("admin", "reviewer"))]  # viewers only read

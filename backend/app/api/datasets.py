@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, Field
 from redis.exceptions import RedisError
 from sqlalchemy import func, select
@@ -9,7 +9,7 @@ from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile
 
-from app.api.deps import CurrentUser, DbSession, require_role
+from app.api.deps import CurrentUser, DbSession, Editor
 from app.core.config import get_settings
 from app.models import Dataset, DQReport, User
 from app.services import analyze, insights
@@ -18,7 +18,6 @@ from app.services.schema import SCHEMAS
 
 router = APIRouter(prefix="/datasets", tags=["datasets"])
 
-Editor = Annotated[User, Depends(require_role("admin", "reviewer"))]
 
 # Declared by hand: a File() parameter would make FastAPI read the body before checking the token.
 UPLOAD_BODY = {

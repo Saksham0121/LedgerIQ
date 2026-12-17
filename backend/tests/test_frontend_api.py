@@ -115,3 +115,110 @@ def test_listing_rules_twice_keeps_an_admins_switch(client, auth_header, db):
         len(again) == len(first)
         and not next(r for r in again if r["id"] == first[0]["id"])["enabled"]
     )
+
+
+def top_case(client, headers, dataset_id) -> dict:
+    return client.get(f"/api/cases?dataset_id={dataset_id}&limit=1", headers=headers).json()[
+        "items"
+    ][0]
+
+
+def test_feedback_sets_the_status_and_survives_a_re_run(client, auth_header, analysed, db):
+    from app.services import consolidate
+
+    headers = auth_header("reviewer")
+    case = top_case(client, headers, analysed.id)
+    url = f"/api/cases/{case['id']}/feedback"
+    assert (
+        client.post(url, headers=auth_header("viewer"), json={"decision": "confirm"}).status_code
+        == 403
+    )
+    assert client.post(url, headers=headers, json={"decision": "maybe"}).status_code == 422
+    first = client.post(url, headers=headers, json={"decision": "needs_info", "comment": "  "})
+    assert first.json() == {"status": "needs_info"}
+    client.post(url, headers=headers, json={"decision": "confirm", "comment": "Invoice is a copy"})
+
+    consolidate.run(db, analysed)  # rebuilds every case with new ids
+    again = top_case(client, headers, analysed.id)
+    assert again["id"] != case["id"] and again["status"] == "confirmed"
+    reviews = client.get(f"/api/cases/{again['id']}", headers=headers).json()["feedback"]
+    assert [(r["decision"], r["comment"]) for r in reviews] == [
+        ("confirm", "Invoice is a copy"),
+        ("needs_info", None),
+    ]
+    assert reviews[0]["by"] == "reviewer@example.test"
+
+
+def test_dismissals_lower_a_detectors_weight_but_never_zero_it(client, auth_header, analysed, db):
+    from app.services import consolidate
+
+    headers = auth_header("reviewer")
+    cases = client.get(f"/api/cases?dataset_id={analysed.id}&limit=200", headers=headers).json()
+    target = cases["items"][0]["pattern"]
+    mine = [c for c in cases["items"] if c["pattern"] == target]
+    before = {
+        w["detector_name"]: w for w in client.get("/api/eval/weights", headers=headers).json()
+    }
+
+    client.post(
+        f"/api/cases/{mine[0]['id']}/feedback", headers=headers, json={"decision": "dismiss"}
+    )
+    one = {w["detector_name"]: w for w in client.get("/api/eval/weights", headers=headers).json()}
+    assert one[target]["dismissed"] == 1
+    assert one[target]["weight"] == round(before[target]["base"] * 5 / 6, 4)  # one decision: -1/6
+    assert one[target]["base"] == before[target]["base"]  # the table itself is not touched
+
+    for _ in range(40):  # changing your mind on the same case counts once
+        client.post(
+            f"/api/cases/{mine[0]['id']}/feedback", headers=headers, json={"decision": "dismiss"}
+        )
+    assert consolidate.feedback_counts(db)[target]["dismiss"] == 1
+    assert consolidate.factor({"confirm": 0, "dismiss": 10**6}) == 0.25
+    assert consolidate.factor({"confirm": 10**6, "dismiss": 0}) == 2.0
+
+    risk = {c["id"]: c["risk_score"] for c in mine}
+    consolidate.run(db, analysed)
+    rerun = client.get(f"/api/cases?dataset_id={analysed.id}&limit=200", headers=headers).json()
+    lower = [c for c in rerun["items"] if c["pattern"] == target]
+    assert sum(c["risk_score"] for c in lower) < sum(risk.values())  # the re-run ranks them lower
+
+
+def test_suppressions_are_listed_added_once_and_removed(client, auth_header, analysed, db):
+    from app.services import consolidate
+
+    headers = auth_header("reviewer")
+    case = top_case(client, headers, analysed.id)
+    body = {"entity": case["entity"], "pattern": case["pattern"]}
+    assert (
+        client.post("/api/suppressions", headers=auth_header("viewer"), json=body).status_code
+        == 403
+    )
+    made = client.post("/api/suppressions", headers=headers, json=body)
+    assert made.status_code == 201 and made.json()["created_by"] == "reviewer@example.test"
+    assert (
+        client.post("/api/suppressions", headers=headers, json=body).json()["id"]
+        == made.json()["id"]
+    )
+    assert len(client.get("/api/suppressions", headers=headers).json()) == 1
+
+    assert consolidate.run(db, analysed)["suppressed"] > 0
+    gone = client.get(
+        f"/api/cases?dataset_id={analysed.id}&entity={case['entity']}&detector={case['pattern']}",
+        headers=headers,
+    ).json()
+    assert all(c["pattern"] != case["pattern"] for c in gone["items"])
+
+    url = f"/api/suppressions/{made.json()['id']}"
+    assert client.delete(url, headers=headers).status_code == 204
+    assert client.delete(url, headers=headers).status_code == 404
+
+
+def test_rules_show_their_hits_in_the_picked_dataset(client, auth_header, analysed):
+    headers = auth_header("viewer")
+    plain = client.get("/api/rules", headers=headers).json()
+    assert {r["hits"] for r in plain} == {None}
+    counted = {
+        r["name"]: r["hits"]
+        for r in client.get(f"/api/rules?dataset_id={analysed.id}", headers=headers).json()
+    }
+    assert counted["R1"] > 0 and all(isinstance(n, int) for n in counted.values())

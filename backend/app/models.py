@@ -202,9 +202,11 @@ class Feedback(Created, Base):
     case_id: Mapped[int | None] = mapped_column(
         ForeignKey("cases.id", ondelete="SET NULL"), index=True
     )
+    dataset_id: Mapped[int] = dataset_fk(index=True)
     pattern: Mapped[str] = mapped_column(String(100))
     entity: Mapped[str] = mapped_column(String(200))
     detectors: Mapped[list[str]] = mapped_column(default=list)
+    txn_ids: Mapped[list[str]] = mapped_column(default=list)  # finds the case again after a re-run
     user_id: Mapped[int | None] = user_fk()
     decision: Mapped[str] = mapped_column(String(16))
     comment: Mapped[str | None] = mapped_column(String(2000))

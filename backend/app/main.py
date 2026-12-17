@@ -2,7 +2,18 @@ from fastapi import FastAPI
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import DataError
 
-from app.api import ask, auth, cases, datasets, evaluation, health, jobs, rules, system
+from app.api import (
+    ask,
+    auth,
+    cases,
+    datasets,
+    evaluation,
+    health,
+    jobs,
+    rules,
+    suppressions,
+    system,
+)
 
 app = FastAPI(
     title="LedgerIQ API",
@@ -29,3 +40,4 @@ app.include_router(cases.router, prefix="/api")
 app.include_router(rules.router, prefix="/api")
 app.include_router(ask.router, prefix="/api")
 app.include_router(evaluation.router, prefix="/api")
+app.include_router(suppressions.router, prefix="/api")

@@ -1,6 +1,7 @@
 """findings_raw -> one finding per transaction with a risk score -> cases to review.
 
 risk = sum(weight x score) x severity multiplier x log10(exposure + 10)
+weight = the detector's base weight (detector_weights table) x what reviewers taught it (feedback)
 A case groups the findings for one entity (vendor or employee), one pattern (the detector that
 contributes most) and one week. Its score is its best finding plus a bonus per extra finding.
 """
@@ -11,10 +12,10 @@ from pathlib import Path
 
 import polars as pl
 import yaml
-from sqlalchemy import delete, insert, select
+from sqlalchemy import delete, insert, select, update
 from sqlalchemy.orm import Session
 
-from app.models import Case, Dataset, DetectorWeight, Finding, FindingRaw, Suppression
+from app.models import Case, Dataset, DetectorWeight, Feedback, Finding, FindingRaw, Suppression
 
 WEIGHTS_FILE = Path(__file__).resolve().parents[2] / "config" / "weights.yaml"
 SEVERITY = {"low": 1.0, "medium": 1.5, "high": 2.0}
@@ -22,6 +23,10 @@ CASE_BONUS, CASE_BONUS_CAP = 0.1, 0.5  # +10% per extra finding, at most +50%
 # patterns about the entity itself, not one week: one case per entity
 ENTITY_WIDE = {"benford", "R12"}
 UNASSIGNED = "unassigned"
+STATUS = {"confirm": "confirmed", "dismiss": "dismissed", "needs_info": "needs_info"}
+# Feedback factor = (confirmed + PRIOR) / (dismissed + PRIOR), kept within the bounds: one
+# dismissal costs a detector 1/6 of its weight, and no amount of them can zero it.
+PRIOR, FACTOR_BOUNDS = 5, (0.25, 2.0)
 
 
 @lru_cache
@@ -42,6 +47,28 @@ def sync_weights(db: Session, names: set[str]) -> dict[str, float]:
         db.execute(insert(DetectorWeight), new)
         stored |= {row["detector_name"]: row["weight"] for row in new}
     return stored
+
+
+def feedback_counts(db: Session) -> dict[str, dict[str, int]]:
+    """detector -> confirmed / dismissed, counting only the latest decision on each case."""
+    latest: dict[object, Feedback] = {}
+    for fb in db.scalars(select(Feedback).order_by(Feedback.id)):
+        # re-runs keep case_id current; a case that is gone is told apart by its transactions
+        latest[fb.case_id or (fb.dataset_id, tuple(fb.txn_ids))] = fb
+    counts: dict[str, dict[str, int]] = {}
+    for fb in latest.values():
+        if fb.decision in ("confirm", "dismiss"):
+            for name in fb.detectors:
+                seen = counts.setdefault(name, {"confirm": 0, "dismiss": 0})
+                seen[fb.decision] += 1
+    return counts
+
+
+def factor(seen: dict[str, int] | None) -> float:
+    if not seen:
+        return 1.0
+    low, high = FACTOR_BOUNDS
+    return min(high, max(low, (seen["confirm"] + PRIOR) / (seen["dismiss"] + PRIOR)))
 
 
 def entities(folder: Path, txn_ids: pl.Series) -> pl.DataFrame:
@@ -208,7 +235,9 @@ def run(db: Session, dataset: Dataset) -> dict[str, int]:
     if kept.is_empty():
         findings = cases = kept  # a clean dataset: nothing to score
     else:
-        weights = sync_weights(db, set(kept["detector_name"].unique()))
+        counts = feedback_counts(db)
+        base = sync_weights(db, set(kept["detector_name"].unique()))
+        weights = {name: w * factor(counts.get(name)) for name, w in base.items()}
         findings = score(kept, weights).join(
             kept.select("txn_id", "entity", "day", "department").unique("txn_id"), on="txn_id"
         )
@@ -247,6 +276,7 @@ def run(db: Session, dataset: Dataset) -> dict[str, int]:
                 for f in findings.iter_rows(named=True)
             ],
         )
+    carry_over_reviews(db, dataset)
     db.commit()
     return {
         "raw": raw.height,
@@ -254,3 +284,22 @@ def run(db: Session, dataset: Dataset) -> dict[str, int]:
         "findings": findings.height,
         "cases": len(case_ids),
     }
+
+
+def carry_over_reviews(db: Session, dataset: Dataset) -> None:
+    """Cases were just rebuilt: point each decision at the case that now holds its transactions,
+    and give that case the latest decision as its status."""
+    case_of = dict(
+        db.execute(
+            select(Finding.txn_id, Finding.case_id).where(Finding.dataset_id == dataset.id)
+        ).all()
+    )
+    status: dict[int, str] = {}
+    for fb in db.scalars(
+        select(Feedback).where(Feedback.dataset_id == dataset.id).order_by(Feedback.id)
+    ):
+        fb.case_id = next((case_of[t] for t in fb.txn_ids if t in case_of), None)
+        if fb.case_id is not None:
+            status[fb.case_id] = STATUS[fb.decision]
+    for case_id, value in status.items():
+        db.execute(update(Case).where(Case.id == case_id).values(status=value))
