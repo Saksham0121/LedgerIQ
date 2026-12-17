@@ -4,6 +4,7 @@ import { type FormEvent, type ReactNode, useEffect } from 'react'
 import { Link, useLocation, useSearchParams } from 'react-router'
 import { api, unwrap } from '@/api/client'
 import { DetectorBadges, SeverityBadge, StatusBadge } from '@/components/case-badges'
+import { ExportButtons } from '@/components/export-buttons'
 import { Empty, ErrorState, Loading, PageHeader } from '@/components/states'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -134,7 +135,13 @@ export function FindingsPage() {
     placeholderData: keepPreviousData, // paging and filtering keep the table on screen
   })
 
-  const header = <PageHeader title="Findings" description="Every case, riskiest first. The filters live in the link, so you can share this view." />
+  const header = (
+    <PageHeader
+      title="Findings"
+      description="Every case, riskiest first. The filters live in the link, so you can share this view."
+      actions={datasetId !== null && Boolean(cases.data?.total) && <ExportButtons datasetId={datasetId} />}
+    />
+  )
   if (datasetId === null)
     return (
       <>

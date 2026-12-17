@@ -5,6 +5,7 @@ import { api, unwrap } from '@/api/client'
 import { BarList } from '@/components/bar-list'
 import { SeverityBadge } from '@/components/case-badges'
 import { MonthlyChart } from '@/components/monthly-chart'
+import { ExportButtons } from '@/components/export-buttons'
 import { Empty, ErrorState, Loading, PageHeader } from '@/components/states'
 import { buttonVariants } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -97,7 +98,14 @@ export function OverviewPage() {
   const rules = useRules()
 
   const toDatasets = <Link className={buttonVariants({ variant: 'outline' })} to="/datasets">Go to datasets</Link>
-  const header = <PageHeader title="Overview" description="Where the money at risk is, and what to look at first." />
+  const exportable = datasetId !== null && Boolean(overview.data?.kpis.cases)
+  const header = (
+    <PageHeader
+      title="Overview"
+      description="Where the money at risk is, and what to look at first."
+      actions={exportable && <ExportButtons datasetId={datasetId!} />}
+    />
+  )
   if (datasetId === null) return <>{header}<Empty title="No data yet">{toDatasets}</Empty></>
   if (overview.isPending) return <>{header}<Loading /></>
   if (overview.error) return <>{header}<ErrorState error={overview.error} action={toDatasets} /></>
