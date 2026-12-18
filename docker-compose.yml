@@ -1,4 +1,5 @@
-# Production-like stack. Dev overrides (hot reload, local ports) live in docker-compose.dev.yml.
+# Production-like stack. Dev overrides (hot reload, local ports) live in docker-compose.dev.yml,
+# the server's (HTTPS, limits, backups) in docker-compose.prod.yml.
 name: ledgeriq
 
 x-logging: &logging
@@ -28,6 +29,9 @@ x-app-env: &app-env
   GEMINI_MODEL: ${GEMINI_MODEL:-gemini-3.5-flash}
   LLM_MODEL: ${LLM_MODEL:-claude-haiku-5-5}
   LLM_SQL_MODEL: ${LLM_SQL_MODEL:-claude-sonnet-5-5}
+  DEMO_MODE: ${DEMO_MODE:-false}
+  DEMO_EMAIL: ${DEMO_EMAIL:-}
+  DEMO_PASSWORD: ${DEMO_PASSWORD:-}
 
 services:
   postgres:
@@ -74,7 +78,7 @@ services:
     build:
       context: ./backend
       target: runtime
-    image: ledgeriq-api:latest
+    image: ledgeriq-api:${LEDGERIQ_VERSION:-latest}
     restart: unless-stopped
     init: true
     environment:
@@ -100,7 +104,7 @@ services:
     logging: *logging
 
   worker: &worker
-    image: ledgeriq-api:latest
+    image: ledgeriq-api:${LEDGERIQ_VERSION:-latest}
     command: ["python", "-m", "app.workers.run"]
     restart: unless-stopped
     init: true
@@ -122,6 +126,26 @@ services:
     <<: *worker
     command: ["python", "-m", "app.workers.run", "llm"]
 
+  # Public demo only (COMPOSE_PROFILES=demo and DEMO_MODE=true): every night it wipes all data
+  # and loads the analysed demo company again (python -m app.demo).
+  demo:
+    profiles: [demo]
+    image: ledgeriq-api:${LEDGERIQ_VERSION:-latest}
+    command: ["python", "-m", "app.demo", "nightly", "--hour", "${DEMO_RESET_HOUR:-3}"]
+    restart: unless-stopped
+    init: true
+    environment: *app-env
+    volumes:
+      - appdata:/data
+    depends_on:
+      api:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    <<: *hardened
+    networks: [internal]
+    logging: *logging
+
   # `make test`: lint and tests against a separate *_test database
   test:
     profiles: [test]
@@ -142,7 +166,7 @@ services:
     build:
       context: .
       dockerfile: infra/nginx/Dockerfile
-    image: ledgeriq-web:latest
+    image: ledgeriq-web:${LEDGERIQ_VERSION:-latest}
     restart: unless-stopped
     ports:
       - "${HTTP_PORT:-80}:8080"

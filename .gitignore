@@ -30,3 +30,7 @@ data/
 .DS_Store
 .idea/
 .vscode/
+
+# Server
+.release
+backups/
