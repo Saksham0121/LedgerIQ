@@ -36,6 +36,12 @@ class Settings(BaseSettings):
     admin_email: str | None = None
     admin_password: SecretStr | None = None
 
+    # Public demo server: a shared read-only login shown on the sign-in page, and a nightly
+    # reset (`python -m app.demo`) that wipes everything back to the analysed demo company
+    demo_mode: bool = False
+    demo_email: str | None = None
+    demo_password: SecretStr | None = None
+
 
 @lru_cache
 def get_settings() -> Settings:

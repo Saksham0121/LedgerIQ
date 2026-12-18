@@ -13,7 +13,7 @@ from app.services.llm import client as llm_client
 from app.services.llm import nl_to_sql
 from tests.conftest import PASSWORD
 
-PUBLIC = {"/api/health", "/api/health/live", "/api/auth/login"}
+PUBLIC = {"/api/health", "/api/health/live", "/api/auth/login", "/api/auth/demo"}
 
 
 def test_every_endpoint_but_health_and_login_needs_a_login(client):

@@ -78,6 +78,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/auth/demo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Demo Account
+         * @description The shared read-only login a public demo shows on its sign-in page; 404 elsewhere.
+         */
+        get: operations["demo_account_api_auth_demo_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/system/ping": {
         parameters: {
             query?: never;
@@ -701,6 +721,13 @@ export interface components {
              */
             created_at: string;
         };
+        /** DemoAccount */
+        DemoAccount: {
+            /** Email */
+            email: string;
+            /** Password */
+            password: string;
+        };
         /** ExportBody */
         ExportBody: {
             /**
@@ -957,6 +984,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Me"];
+                };
+            };
+        };
+    };
+    demo_account_api_auth_demo_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DemoAccount"];
                 };
             };
         };

@@ -1,4 +1,5 @@
-"""Create the first admin: `python -m app.seed`. Never changes an existing account."""
+"""Create the first admin: `python -m app.seed`. Never changes an existing admin.
+In demo mode it also creates (or updates) the read-only demo login."""
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -27,6 +28,10 @@ def main() -> None:
     password = settings.admin_password.get_secret_value() if settings.admin_password else None
     with Session(get_engine()) as db:
         print(seed_admin(db, settings.admin_email, password))
+        if settings.demo_mode:
+            from app import demo
+
+            print(f"demo login {demo.ensure_user(db).email} ready")
 
 
 if __name__ == "__main__":

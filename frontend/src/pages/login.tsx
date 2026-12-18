@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { type FormEvent, useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router'
 import { api, auth, unwrap } from '@/api/client'
@@ -17,8 +17,10 @@ export function LoginPage() {
   const target: string = useLocation().state?.from ?? '/' // set by RequireAuth, so a shared link survives signing in
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
+  // A public demo server shares a read-only login here; anywhere else this answers 404.
+  const demo = useQuery({ queryKey: ['demo-account'], queryFn: () => unwrap(api.GET('/api/auth/demo')), retry: false, staleTime: Infinity })
   const login = useMutation({
-    mutationFn: () => unwrap(api.POST('/api/auth/login', { body: { email, password } })),
+    mutationFn: (account: { email: string; password: string }) => unwrap(api.POST('/api/auth/login', { body: account })),
     onSuccess: (token) => {
       auth.save(token.access_token)
       queryClient.removeQueries({ queryKey: ['me'] }) // the role may be someone else's after an expired session
@@ -32,7 +34,7 @@ export function LoginPage() {
 
   const submit = (event: FormEvent) => {
     event.preventDefault()
-    login.mutate()
+    login.mutate({ email, password })
   }
 
   return (
@@ -61,6 +63,18 @@ export function LoginPage() {
               {login.isPending ? 'Signing in…' : 'Sign in'}
             </Button>
           </form>
+          {demo.data && (
+            <div className="mt-6 grid gap-2 rounded-md border bg-muted/40 p-3 text-sm">
+              <p className="font-medium">Try the demo</p>
+              <p className="text-muted-foreground">
+                A read-only account on a made-up company: <span className="font-mono text-foreground">{demo.data.email}</span> with password{' '}
+                <span className="font-mono text-foreground">{demo.data.password}</span>
+              </p>
+              <Button variant="outline" disabled={login.isPending} onClick={() => login.mutate(demo.data)}>
+                Sign in to the demo
+              </Button>
+            </div>
+          )}
         </CardContent>
       </Card>
     </main>

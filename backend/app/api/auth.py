@@ -4,6 +4,7 @@ from sqlalchemy import select
 
 from app.api.deps import CurrentUser, DbSession
 from app.core import limits
+from app.core.config import get_settings
 from app.core.security import DUMMY_HASH, create_access_token, password_hash
 from app.models import User
 from app.services import audit
@@ -19,6 +20,11 @@ class LoginRequest(BaseModel):
 class Token(BaseModel):
     access_token: str
     token_type: str = "bearer"  # noqa: S105 (not a password)
+
+
+class DemoAccount(BaseModel):
+    email: str
+    password: str
 
 
 class Me(BaseModel):
@@ -48,3 +54,15 @@ def login(body: LoginRequest, request: Request, db: DbSession) -> Token:
 @router.get("/me")
 def me(user: CurrentUser) -> Me:
     return Me(email=user.email, role=user.role)
+
+
+@router.get("/demo")
+def demo_account() -> DemoAccount:
+    """The shared read-only login a public demo shows on its sign-in page; 404 elsewhere."""
+    settings = get_settings()
+    if not (settings.demo_mode and settings.demo_email and settings.demo_password):
+        raise HTTPException(404, "This server has no demo account")
+    return DemoAccount(
+        email=settings.demo_email.strip().lower(),
+        password=settings.demo_password.get_secret_value(),
+    )
