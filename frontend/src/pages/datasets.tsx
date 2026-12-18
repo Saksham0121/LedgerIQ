@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useDatasets } from '@/lib/dataset'
+import { useRole } from '@/lib/session'
 import { date, number, sentence } from '@/lib/format'
 
 type Dataset = Schemas['DatasetSummary']
@@ -25,16 +26,17 @@ function rows(dataset: Dataset) {
 
 function RowActions({ dataset }: { dataset: Dataset }) {
   const analyze = useStartJob(runAnalysis)
+  const { canReview } = useRole() // viewers (like the demo login) only read
   const link = buttonVariants({ variant: 'outline', size: 'sm' })
   const loaded = dataset.status === 'ready' || dataset.status === 'analyzed'
   return (
     <div className="flex flex-wrap justify-end gap-2">
-      {(dataset.status === 'uploaded' || (dataset.status === 'failed' && dataset.files.length > 0)) && (
+      {canReview && (dataset.status === 'uploaded' || (dataset.status === 'failed' && dataset.files.length > 0)) && (
         <Link className={link} to={`/datasets/${dataset.id}/mapping`}>
           Map columns
         </Link>
       )}
-      {dataset.files.length > 0 && (
+      {canReview && dataset.files.length > 0 && (
         <Link className={link} to={`/datasets/upload?dataset=${dataset.id}`}>
           Add file
         </Link>
@@ -44,7 +46,7 @@ function RowActions({ dataset }: { dataset: Dataset }) {
           Data quality
         </Link>
       )}
-      {loaded && (
+      {canReview && loaded && (
         <Button size="sm" onClick={() => analyze.mutate(dataset.id)} disabled={analyze.isPending}>
           <Play /> {dataset.status === 'analyzed' ? 'Re-run analysis' : 'Run analysis'}
         </Button>
@@ -57,8 +59,9 @@ function RowActions({ dataset }: { dataset: Dataset }) {
 export function DatasetsPage() {
   const datasets = useDatasets()
   const demo = useStartJob(loadDemo)
+  const { canReview } = useRole()
 
-  const actions = (
+  const actions = canReview && (
     <>
       <Link className={buttonVariants({ variant: 'outline' })} to="/datasets/upload">
         <Upload /> Upload

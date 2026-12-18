@@ -9,6 +9,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { kindLabel, number, sentence } from '@/lib/format'
 import { qualityIssues, type QualityReport } from '@/lib/quality'
+import { useRole } from '@/lib/session'
 
 const SEVERITY = { high: 'destructive', medium: 'secondary', info: 'outline' } as const
 
@@ -24,6 +25,7 @@ function Metric({ label, value }: { label: string; value?: number }) {
 export function DataQualityPage() {
   const datasetId = Number(useParams().id)
   const analyze = useStartJob(runAnalysis)
+  const { canReview } = useRole()
   const report = useQuery({
     queryKey: ['quality', datasetId],
     queryFn: async () =>
@@ -35,7 +37,7 @@ export function DataQualityPage() {
       {report.data?.status === 'analyzed' ? 'Re-run analysis' : 'Run analysis'}
     </Button>
   )
-  const header = <PageHeader title="Data quality" description="What we found while loading the data, before any analysis." actions={report.data && run} />
+  const header = <PageHeader title="Data quality" description="What we found while loading the data, before any analysis." actions={canReview && report.data && run} />
 
   if (report.isPending) return <>{header}<Loading /></>
   if (report.error)

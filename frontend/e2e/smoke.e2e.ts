@@ -11,7 +11,7 @@ test('sign in, load the demo company, analyse it and open the riskiest case', as
     if (!E2E_EMAIL || !E2E_PASSWORD) throw new Error('Set E2E_EMAIL and E2E_PASSWORD to sign in')
     await email.fill(E2E_EMAIL)
     await page.getByLabel('Password').fill(E2E_PASSWORD)
-    await page.getByRole('button', { name: 'Sign in' }).click()
+    await page.getByRole('button', { name: 'Sign in', exact: true }).click()
     await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible()
   }
 
